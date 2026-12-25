@@ -2,8 +2,9 @@ const test = require('node:test'), assert = require('node:assert'), Module = req
 const load = Module._load, said = [];
 // 日付を書式にするところだけをまねる
 const fakeMoment = d => ({ format: f => { const x = String(d || '2027-01-15').slice(0, 10), q = PolarisPlanner.core.periods(x); return f.replace(/\[([^\]]*)\]|GGGG|YYYY|WW|MM|DD|Q|M|D|HH|mm/g, (m, raw) => raw ?? ({ GGGG: q.週.slice(0, 4), YYYY: q.年, WW: q.週.slice(-2), MM: x.slice(5, 7), DD: x.slice(8), Q: q.四半期.slice(-1), M: +x.slice(5, 7), D: +x.slice(8), HH: '00', mm: '00' })[m]); } });
-Module._load = (id, ...a) => id === 'obsidian' ? { Plugin: class {}, PluginSettingTab: class {}, Modal: class {}, MarkdownRenderChild: class {}, Setting: class {}, Notice: class { constructor(t) { said.push(t); } }, moment: fakeMoment, normalizePath: p => p.replace(/\/+/g, '/').replace(/^\/|\/$/g, '') || '/', getLinkpath: p => p.split('#')[0] } : load(id, ...a);
-const PolarisPlanner = require('../src/main.js'), c = PolarisPlanner.core;
+Module._load = (id, ...a) => id === 'obsidian' ? { Plugin: class {}, PluginSettingTab: class {}, Modal: class {}, MarkdownRenderChild: class {}, Setting: class {}, Notice: class { constructor(t) { said.push(t); } }, moment: fakeMoment, normalizePath: p => p.replace(/\/+/g, '/').replace(/^\/|\/$/g, '') || '/', getLinkpath: p => p.split('#')[0],
+  getFrontMatterInfo: t => { const m = t.match(/^---\n([\s\S]*?)\n---/); return { exists: !!m, frontmatter: m ? m[1] : '' }; }, parseYaml: t => Object.fromEntries(t.split('\n').filter(Boolean).map(x => { const m = x.match(/^([^:]+):\s*(.*)$/); return [m[1], m[2]]; })) } : load(id, ...a);
+const PolarisPlanner = require(process.env.MAIN || '../src/main.js'), c = PolarisPlanner.core;
 const D = '2027-01-15';
 const P = { 集客: { id: '集客', name: '集客', 今月の目標: '動画4本', 時刻: '20:00', 場所: '自分の机' }, 簿記: { id: '簿記', name: '簿記', 全体の量: 320, 始めた時の量: 0, つながる先: ['簿記2級', '売上120万円'] }, 待: { id: '待', name: '待', 状態: '待ち' } };
 const t = (name, project, o = {}) => ({ name, project, 状態: 'これから', 予定日: D, ...o });
@@ -630,7 +631,7 @@ const OLD = (files, { daily, core } = {}) => {
   const get = p => (data.has(p) ? file(p) : null), read = async f => data.get(f.path);
   const vault = { getMarkdownFiles: () => [...data.keys()].map(file), read, cachedRead: read, getFileByPath: get, getFolderByPath: () => true, on: (name, fn) => { on[name] = fn; },
     create: async (p, t) => { if (data.has(p)) throw Error('もうある'); log.push(`作る ${p}`); data.set(p, t); on.create?.(file(p)); return file(p); },
-    process: async (f, fn) => { const t = fn(data.get(f.path)); if (t !== data.get(f.path)) log.push(`書く ${f.path}`); data.set(f.path, t); },
+    process: async (f, fn) => { const t = fn(data.get(f.path)); if (t !== data.get(f.path)) log.push(`書く ${f.path}`); data.set(f.path, t); return t; },
     remove: p => { const f = file(p); data.delete(p); on.delete?.(f); }, move: (a, b) => { data.set(b, data.get(a)); data.delete(a); on.rename?.(file(b), a); } };
   const workspace = { getLeavesOfType: () => [], getLeaf: () => ({ openFile: async f => log.push(`開く ${f.path}`) }), openLinkText: async link => log.push(`Obsidianへ ${link}`) };
   const p = Object.assign(Object.create(PolarisPlanner.prototype), { _loaded: true, settings: { ...c.DEFAULTS, date: D }, sheets: new Map(), notes: new Map(), registerEvent: () => {}, register: fn => { p.undo = fn; },
@@ -708,4 +709,61 @@ test('直すところがなければ、改行の混ざりも変えない', () =>
 test('前の漢字（具像）で書いたシートも読める', () => {
   const x = c.parseSheet('## ターゲット\nx\n## 重要度チェック\n## 具像イメージング\n朝の駅\n## リバースプランニング\n');
   assert.equal(x.具象イメージング.text, '朝の駅'); assert.deepEqual(x.missing, []);
+});
+
+/* ---- 人のノートを書き換えない ---- */
+// デイリーノートとタスクを置いて、チェックをそろえる処理を動かす。real は本物の今日
+const DAY_OF = d => `01_計画/2027/04_日/${d}.md`, MEMO = '03_タスク/メモ.md', LINE = (x, n = 'メモ') => `## 今日の予定\n\n- [${x}] 10:00 - 11:00 [[${n}]]\n`;
+const SYNC = (files, date = '') => {
+  const v = OLD(files), { p, data, log, workspace } = v; p.settings.date = date; p.rows = []; workspace.trigger = () => {};
+  p.app.fileManager = { processFrontMatter: async (f, fn) => {
+    const m = data.get(f.path).match(/^---\n([\s\S]*?)\n---([\s\S]*)$/), fm = Object.fromEntries(m[1].split('\n').map(x => x.split(/:\s*/))); fn(fm);
+    log.push(`書く ${f.path}`); data.set(f.path, `---\n${Object.entries(fm).map(([k, y]) => `${k}: ${y}`).join('\n')}\n---${m[2]}`);
+  } };
+  return v;
+};
+test('タスクのフォルダーにあっても、タスクではないノートには完了と書かない', async () => {
+  for (const own of ['作った日: 2027-01-10', '前の状態: 進行中\n自動で入れた量: 3', '状態: ', '状態: これから\ntags: archived']) {
+    const memo = `---\n${own}\n---\n本文`, v = SYNC({ [DAY_OF(D)]: LINE('x'), [MEMO]: memo }); await v.p.sync(DAY_OF(D)); await v.p.sync(DAY_OF(D));
+    assert.equal(v.data.get(MEMO), memo, own); assert.equal(v.data.get(DAY_OF(D)), LINE('x'), own); assert.deepEqual(v.log, [], own);
+  }
+  const back = SYNC({ [DAY_OF('2027-01-14')]: LINE('x'), [DAY_OF(D)]: '', [MEMO]: '---\n作った日: 2027-01-10\n---\n' }); back.p.remember('2027-01-14', MEMO, false); await back.p.sync(DAY_OF('2027-01-14')); assert.deepEqual(back.log, []);
+});
+test('ふつうのタスクは、チェックを付けると完了になり、外すと戻る。タスクを完了にすると、行にもチェックが付く', async () => {
+  const v = SYNC({ [DAY_OF(D)]: LINE(' '), [MEMO]: '---\n状態: 進行中\n---\n本文' }), put = async (path, a, b) => { v.data.set(path, v.data.get(path).replace(a, b)); await v.p.sync(DAY_OF(D)); };
+  await v.p.sync(DAY_OF(D)); assert.deepEqual(v.log, []);
+  await put(DAY_OF(D), '[ ]', '[x]'); assert.match(v.data.get(MEMO), /状態: 完了\n[\s\S]*完了日: 2027-01-15\n[\s\S]*本文/);
+  await put(DAY_OF(D), '[x]', '[ ]'); assert.match(v.data.get(MEMO), /^---\n状態: 進行中\n---\n本文$/);
+  await put(MEMO, '進行中', '完了'); assert.equal(v.data.get(DAY_OF(D)), LINE('x'));
+});
+test('前の日のノートにあとから付けたチェックは、これまでどおりタスクに写す', async () => {
+  const v = SYNC({ [DAY_OF('2027-01-14')]: LINE('x'), [DAY_OF(D)]: '', [MEMO]: '---\n状態: これから\n---\n' }); v.p.remember('2027-01-14', MEMO, false); await v.p.sync(DAY_OF('2027-01-14'));
+  assert.match(v.data.get(MEMO), /状態: 完了\n完了日: 2027-01-14/);
+});
+test('「表示する日付」が過ぎた日なら、その日のチェックも今のタスクも変えない。ボタンでも変えない', async () => {
+  const old = '2027-01-10';
+  for (const [x, state] of [['x', '状態: これから'], [' ', '状態: 完了\n完了日: 2027-01-14']]) {
+    const v = SYNC({ [DAY_OF(old)]: LINE(x), [DAY_OF(D)]: LINE(x), [MEMO]: `---\n${state}\n---\n` }, old), was = JSON.stringify([...v.data]);
+    v.p.remember(old, MEMO, x !== 'x'); v.p.remember(D, MEMO, x !== 'x');
+    await v.p.sync(DAY_OF(old)); await v.p.sync(DAY_OF(D)); assert.equal(v.p.rows.length, 1); // 予定は読んで見せる
+    const task = { file: v.vault.getFileByPath(MEMO) }; await v.p.finish(task, x === 'x'); await v.p.finish({ file: v.vault.getFileByPath(DAY_OF(old)), plain: MEMO }, x !== 'x');
+    assert.equal(JSON.stringify([...v.data]), was); assert.deepEqual(v.log, []); assert.match(said.at(-1), /表示する日付/);
+    v.p.settings.date = ''; await v.p.sync(DAY_OF(D)); assert.equal(v.log.length, 1); // 空に戻すと、今日の分をそろえる
+  }
+});
+test('「表示する日付」が今日か先の日なら、これまでどおりそろえる', async () => {
+  for (const d of [D, '2027-02-01']) {
+    const v = SYNC({ [DAY_OF(d)]: LINE('x'), [MEMO]: '---\n状態: これから\n---\n' }, d); await v.p.sync(DAY_OF(d)); assert.match(v.data.get(MEMO), new RegExp(`状態: 完了\n完了日: ${d}`));
+    await v.p.finish({ file: v.vault.getFileByPath(MEMO) }, false); assert.match(v.data.get(MEMO), /状態: これから/);
+  }
+});
+test('印だけの行と、日付だけの行は、人が書いたものとして残す', () => {
+  for (const x of ['- [仮]', '- [x]', '- [X]', '- [?]', '* [仮]', '1. [仮]', '- [仮] ']) {
+    const s = EMPTY(`${x}\n`); assert.equal(c.fillSteps(s, '2027-Q1'), s, x);
+    const t = EMPTY('- \n', `### 仕事\n\n${x}\n`); assert.equal(c.noTargets(t), false, x); assert.equal(c.inherit(t, ['教室']), t, x);
+    assert.ok(c.addGoals(t, [{ group: '仕事', text: 'a' }]).includes(`${x.trimEnd()}`), x); assert.match(c.addGoals(t, [{ group: '仕事', text: 'a' }]), /\n- \[ \] a\n/, x);
+  }
+  for (const x of ['- 1月15日（金）：', '- 1月15日:', '- 2027-01-15', '1月15日']) { const s = EMPTY(`${x}\n`); assert.equal(c.fillSteps(s, '2027-W02'), s, x); }
+  assert.deepEqual(c.parseSheet(EMPTY('- \n', '- [仮]\n- [/] 進めている\n- [x] 済んだ\n- [ ] \n- [x] \n')).groups[0].items, [{ text: '[仮]', done: false }, { text: '進めている', done: false }, { text: '済んだ', done: true }]);
+  for (const x of ['', '-', '- ', '- [ ]', '- [ ] ', '* [ ]', '1. ']) { assert.notEqual(c.fillSteps(EMPTY(`${x}\n`), '2027-Q1'), EMPTY(`${x}\n`), `空：${x}`); assert.equal(c.noTargets(EMPTY('- \n', `${x}\n`)), true, `空：${x}`); }
 });

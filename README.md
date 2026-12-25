@@ -82,7 +82,7 @@ The plugin never installs or updates other plugins.
 - **Files outside the vault**: the plugin's code does not read or write any
 - **Notes it creates**: yearly to weekly sheets and daily notes inside the folders in the settings, only when a yearly sheet for this plugin exists. The buttons for today's note and for a new project create one note even without a yearly sheet. It never overwrites a note that already exists
 - **Notes it changes**:
-  - Sheets for periods that are not over: fills empty goal sections, adds links to empty reverse-planning sections (lines with only a date or only a checkbox count as empty), and adds missing goals when you press **写す**
+  - Sheets for periods that are not over: fills empty goal sections, adds links to empty reverse-planning sections (blank lines, `-`, and `- [ ]` count as empty), and adds missing goals when you press **写す**
   - Daily notes: check marks, and draft questions when you press the button
   - Task notes: properties such as `状態` and `完了日`, when you press **完了** or check the task in a daily note
   - Monthly review and replan notes: one property that records your choice
@@ -93,8 +93,7 @@ Things worth knowing:
 
 - While the plugin is on, it wraps Obsidian's function for opening links. When you click a link to a period note that does not exist yet, inside a sheet, the note is created from your template instead of being empty. Turning the plugin off removes the wrapper
 - The setting **週番号をISOにそろえる** (off by default) makes weeks start on Monday in the whole app
-- A checked line in a daily note that links to any note with properties in the task folder marks that note as done, even if the note has no `状態` property. Do not keep other kinds of notes in the task folder
-- Leave the setting **表示する日付** empty. It is for demos. If you enter a past date, the plugin treats that day as today and syncs its check marks with your tasks
+- A note in the task folder counts as a task only if its `状態` property has a value. The plugin does not write to other notes there
 - Notes you delete are not created again, as long as they are among the last 300 deleted and you do not re-create the sheet above them
 
 It also reads some settings of Periodic Notes, Calendar, and Obsidian that are not part of the public plugin API. An update to those apps can break these parts.

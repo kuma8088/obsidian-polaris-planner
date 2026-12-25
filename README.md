@@ -86,7 +86,7 @@ The plugin never installs or updates other plugins.
   - Daily notes: check marks, and draft questions when you press the button
   - Task notes: properties such as `状態` and `完了日`, when you press **完了** or check the task in a daily note
   - Monthly review and replan notes: one property that records your choice
-- **Settings**: `data.json` in the plugin folder. If the file is damaged and cannot be read, the plugin starts with default settings and keeps the original as `data-読めなかった設定.json` before saving new ones
+- **Settings**: `data.json` in the plugin folder. If the file is damaged and cannot be read, the plugin starts with default settings and keeps the original as `data-読めなかった設定-<date and time>.json` before saving new ones. To restore it, fix its contents, put them back in `data.json`, and restart Obsidian
 - **Kept on this device only** (Obsidian's local storage): the last known state of synced check marks, and the names of notes you deleted so that they are not created again
 
 Things worth knowing:

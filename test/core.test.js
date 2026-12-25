@@ -786,7 +786,7 @@ test('設定のファイルにBOMがあっても、設定を読む。読めな�
   const make = (text, data, had = false) => { const log = []; return Object.assign(Object.create(PolarisPlanner.prototype), { log, settings: {}, queue: () => {}, manifest: { dir: 'd' }, loadData: async () => data, saveData: async () => log.push('保存'), app: { vault: { adapter: { exists: async p => (p.endsWith('/data.json') ? text !== null : had), read: async () => text, copy: async (a, b) => { if (had === 'だめ') throw Error('x'); log.push(`写す ${a} ${b}`); } } } } }); };
   const get = async (...a) => { const p = make(...a), d = await p.savedSettings(); p.settings.date = ''; p.dailyPath = () => ''; await p.saveSettings(); await p.saveSettings(); return [d, p.log]; };
   assert.deepEqual(await get('\uFEFF{"count":5}', undefined), [{ count: 5 }, ['保存', '保存']]); assert.deepEqual((await get('{"count":5}', { count: 7 }))[0], { count: 7 }); assert.deepEqual(await get(null, null), [{}, ['保存', '保存']]);
-  said.length = 0; assert.deepEqual(await get('{こわれた', undefined), [{}, ['写す d/data.json d/data-読めなかった設定.json', '保存', '保存']]); assert.equal(said.length, 1);
+  const p0 = fakeMoment().format('HHmmss'); said.length = 0; assert.deepEqual(await get('{こわれた', undefined), [{}, ['写す d/data.json d/data-読めなかった設定-20270115-HHmmss.json'.replace('HHmmss', p0), '保存', '保存']]); assert.equal(said.length, 1);
   const p = make('{こわれた', undefined); p.app.vault.adapter.copy = async () => { throw Error('x'); }; p.dailyPath = () => ''; await p.savedSettings(); await p.saveSettings(); assert.deepEqual(p.log, []); // 残せなければ、上書きしない
 });
 test('「表示する日付」が過ぎた日なら、ホームを開いてもノートを作らず、シートに書かない。空に戻すと作る', async () => {
@@ -800,5 +800,6 @@ test('BOMがあるノートでも、写す、文字だけの仕事の完了、�
   assert.equal(a.data.get(W), B + sheet.replace('- [ ] 前から\n', '- [ ] 前から\n- [ ] 足す\n'));
   const day = DAY_OF(D), b = SYNC({ [day]: `${B}## 今日の予定\n\n- [ ] 10:00 - 11:00 片づける\n` }); await b.p.finish({ file: b.vault.getFileByPath(day), plain: b.p.keyOf({ text: '片づける' }, day) }, true); assert.match(b.data.get(day), /^\uFEFF## 今日の予定\n\n- \[x\] 10:00/);
   const g = OLD({ ...TPLS, [YEAR]: PLANNED, [W]: B + '## リバースプランニング\n\n- \n\n## ターゲット\n\n- [ ] a\n\n## 重要度チェック\n\n## 具象イメージング\n\n```polaris-planner\nシート\n```\n' }); await g.p.grow('2027-W02'); assert.match(g.data.get(W), /^\uFEFF## リバースプランニング\n\n- \[\[2027-01-17/);
+  const src = require('node:fs').readFileSync(process.env.MAIN || require.resolve('../src/main.js'), 'utf8'); assert.equal(src.match(/vault\.process\(/g).length, 1); // 書き換えは、BOMを見る edit だけを通す（質問の下書きも）
   const e = SYNC({ [day]: B + LINE(' '), [MEMO]: '---\n状態: これから\n---\n' }); await e.p.sync(day); e.data.set(MEMO, '---\n状態: 完了\n---\n'); await e.p.sync(day); assert.equal(e.p.rows.length, 1); assert.equal(e.data.get(day), B + LINE('x')); // そろえた直後も、予定が消えない
 });

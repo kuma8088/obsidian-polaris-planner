@@ -1,0 +1,11 @@
+{
+  "name": "obsidian-polaris-planner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Show today's tasks together with the one-year goal they lead to.",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/core.test.js"
+  }
+}

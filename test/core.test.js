@@ -3,7 +3,7 @@ const load = Module._load, said = [];
 // 日付を書式にするところだけをまねる
 const fakeMoment = d => ({ format: f => { const x = String(d || '2027-01-15').slice(0, 10), q = PolarisPlanner.core.periods(x); return f.replace(/\[([^\]]*)\]|GGGG|YYYY|WW|MM|DD|Q|M|D|HH|mm/g, (m, raw) => raw ?? ({ GGGG: q.週.slice(0, 4), YYYY: q.年, WW: q.週.slice(-2), MM: x.slice(5, 7), DD: x.slice(8), Q: q.四半期.slice(-1), M: +x.slice(5, 7), D: +x.slice(8), HH: '00', mm: '00' })[m]); } });
 Module._load = (id, ...a) => id === 'obsidian' ? { Plugin: class {}, PluginSettingTab: class {}, Modal: class {}, MarkdownRenderChild: class {}, Setting: class {}, Notice: class { constructor(t) { said.push(t); } }, moment: fakeMoment, normalizePath: p => p.replace(/\/+/g, '/').replace(/^\/|\/$/g, '') || '/', getLinkpath: p => p.split('#')[0],
-  getFrontMatterInfo: t => { const m = t.match(/^---\n([\s\S]*?)\n---/); return { exists: !!m, frontmatter: m ? m[1] : '' }; }, parseYaml: t => Object.fromEntries(t.split('\n').filter(Boolean).map(x => { const m = x.match(/^([^:]+):\s*(.*)$/); return [m[1], m[2]]; })) } : load(id, ...a);
+  getFrontMatterInfo: t => { const m = t.match(/^---\n([\s\S]*?)\n---/); return { exists: !!m, frontmatter: m ? m[1] : '', contentStart: m ? m[0].length + 1 : 0 }; }, stringifyYaml: o => Object.entries(o).map(([k, y]) => `${k}: ${y}\n`).join(''), parseYaml: t => Object.fromEntries(t.split('\n').filter(Boolean).map(x => { const m = x.match(/^([^:]+):\s*(.*)$/); return [m[1], m[2]]; })) } : load(id, ...a);
 const PolarisPlanner = require(process.env.MAIN || '../src/main.js'), c = PolarisPlanner.core;
 const D = '2027-01-15';
 const P = { 集客: { id: '集客', name: '集客', 今月の目標: '動画4本', 時刻: '20:00', 場所: '自分の机' }, 簿記: { id: '簿記', name: '簿記', 全体の量: 320, 始めた時の量: 0, つながる先: ['簿記2級', '売上120万円'] }, 待: { id: '待', name: '待', 状態: '待ち' } };
@@ -628,10 +628,10 @@ test('消したノートの控えは、作り直したときに、その下の�
 const OLD = (files, { daily, core } = {}) => {
   const data = new Map(Object.entries(files)), log = [], on = {}, store = {}; said.length = 0;
   const file = p => ({ path: p, basename: p.split('/').pop().replace(/\.md$/, ''), extension: 'md', stat: { mtime: data.get(p), size: data.get(p).length } });
-  const get = p => (data.has(p) ? file(p) : null), read = async f => data.get(f.path);
+  const get = p => (data.has(p) ? file(p) : null), read = async f => data.get(f.path).replace(/^\uFEFF/, '');
   const vault = { getMarkdownFiles: () => [...data.keys()].map(file), read, cachedRead: read, getFileByPath: get, getFolderByPath: () => true, on: (name, fn) => { on[name] = fn; },
     create: async (p, t) => { if (data.has(p)) throw Error('もうある'); log.push(`作る ${p}`); data.set(p, t); on.create?.(file(p)); return file(p); },
-    process: async (f, fn) => { const t = fn(data.get(f.path)); if (t !== data.get(f.path)) log.push(`書く ${f.path}`); data.set(f.path, t); return t; },
+    readBinary: async f => new TextEncoder().encode(data.get(f.path)).buffer, process: async (f, fn) => { const t = fn(data.get(f.path)); if (t !== data.get(f.path)) log.push(`書く ${f.path}`); data.set(f.path, t); return t; },
     remove: p => { const f = file(p); data.delete(p); on.delete?.(f); }, move: (a, b) => { data.set(b, data.get(a)); data.delete(a); on.rename?.(file(b), a); } };
   const workspace = { getLeavesOfType: () => [], getLeaf: () => ({ openFile: async f => log.push(`開く ${f.path}`) }), openLinkText: async link => log.push(`Obsidianへ ${link}`) };
   const p = Object.assign(Object.create(PolarisPlanner.prototype), { _loaded: true, settings: { ...c.DEFAULTS, date: D }, sheets: new Map(), notes: new Map(), registerEvent: () => {}, register: fn => { p.undo = fn; },
@@ -717,6 +717,7 @@ const DAY_OF = d => `01_計画/2027/04_日/${d}.md`, MEMO = '03_タスク/メモ
 const SYNC = (files, date = '') => {
   const v = OLD(files), { p, data, log, workspace } = v; p.settings.date = date; p.rows = []; workspace.trigger = () => {};
   p.app.fileManager = { processFrontMatter: async (f, fn) => {
+    if (data.get(f.path)[0] === '\uFEFF') { const fm = {}; fn(fm); log.push('枠が2つ'); return void data.set(f.path, `---\n${Object.entries(fm).map(([k, y]) => `${k}: ${y}`).join('\n')}\n---\n${data.get(f.path)}`); } // 本物と同じまちがい
     const m = data.get(f.path).match(/^---\n([\s\S]*?)\n---([\s\S]*)$/), fm = Object.fromEntries(m[1].split('\n').map(x => x.split(/:\s*/))); fn(fm);
     log.push(`書く ${f.path}`); data.set(f.path, `---\n${Object.entries(fm).map(([k, y]) => `${k}: ${y}`).join('\n')}\n---${m[2]}`);
   } };
@@ -766,4 +767,22 @@ test('印だけの行と、日付だけの行は、人が書いたものとし�
   for (const x of ['- 1月15日（金）：', '- 1月15日:', '- 2027-01-15', '1月15日']) { const s = EMPTY(`${x}\n`); assert.equal(c.fillSteps(s, '2027-W02'), s, x); }
   assert.deepEqual(c.parseSheet(EMPTY('- \n', '- [仮]\n- [/] 進めている\n- [x] 済んだ\n- [ ] \n- [x] \n')).groups[0].items, [{ text: '[仮]', done: false }, { text: '進めている', done: false }, { text: '済んだ', done: true }]);
   for (const x of ['', '-', '- ', '- [ ]', '- [ ] ', '* [ ]', '1. ']) { assert.notEqual(c.fillSteps(EMPTY(`${x}\n`), '2027-Q1'), EMPTY(`${x}\n`), `空：${x}`); assert.equal(c.noTargets(EMPTY('- \n', `${x}\n`)), true, `空：${x}`); }
+});
+test('先頭にBOM（見えない印）があるノートでも、プロパティの枠を増やさず、BOMと本文を残す', async () => {
+  const B = '\uFEFF', memo = `${B}---\n状態: 進行中\n場所: 机\n---\n本文\n`, v = SYNC({ [DAY_OF(D)]: B + LINE(' '), [MEMO]: memo }), set = async (path, a, b) => { v.data.set(path, v.data.get(path).replace(a, b)); await v.p.sync(DAY_OF(D)); };
+  await v.p.sync(DAY_OF(D)); assert.equal(v.p.rows.length, 1); assert.deepEqual(v.log, []);
+  await set(DAY_OF(D), '[ ]', '[x]'); assert.equal(v.data.get(MEMO), `${B}---\n状態: 完了\n場所: 机\n前の状態: 進行中\n完了日: 2027-01-15\n---\n本文\n`);
+  await set(DAY_OF(D), '[x]', '[ ]'); assert.equal(v.data.get(MEMO), memo);
+  // 1行目が見出しのデイリーノートでも、タスクの完了が行に写り、次にそろえても戻らない
+  await v.p.finish({ file: v.vault.getFileByPath(MEMO) }, true); await v.p.sync(DAY_OF(D)); await v.p.sync(DAY_OF(D)); assert.equal(v.data.get(DAY_OF(D)), B + LINE('x')); assert.match(v.data.get(MEMO), /状態: 完了/);
+  const none = OLD({ 'a.md': B + '本文\n' }); await none.p.props(none.vault.getFileByPath('a.md'), fm => { fm.選んだ案 = 1; }); assert.equal(none.data.get('a.md'), B + '---\n選んだ案: 1\n---\n本文\n');
+  await none.p.props(none.vault.getFileByPath('a.md'), fm => { delete fm.選んだ案; }); assert.equal(none.data.get('a.md'), B + '本文\n');
+});
+test('1行目が見出しで、BOMがあるシートにも、リンクと短期目標が入る', async () => {
+  const B = '\uFEFF', v = OLD({ 'a.md': B + EMPTY('- \n') }), f = v.vault.getFileByPath('a.md');
+  await v.p.edit(f, t => c.addGoals(t, [{ group: '', text: 'x' }])); assert.equal(v.data.get('a.md'), B + c.addGoals(EMPTY('- \n'), [{ group: '', text: 'x' }])); assert.match(v.data.get('a.md'), /- \[ \] x/);
+});
+test('設定のファイルにBOMがあっても、設定を読む。こわれていれば初めの値を使う', async () => {
+  const get = async (text, data) => { const p = Object.assign(Object.create(PolarisPlanner.prototype), { manifest: { dir: 'd' }, loadData: async () => data, app: { vault: { adapter: { exists: async () => text !== null, read: async () => text } } } }); return p.savedSettings(); };
+  assert.deepEqual(await get('\uFEFF{"count":5}', undefined), { count: 5 }); assert.deepEqual(await get('{"count":5}', { count: 7 }), { count: 7 }); assert.deepEqual(await get(null, null), {}); assert.deepEqual(await get('{こわれた', undefined), {});
 });

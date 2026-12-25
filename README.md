@@ -82,18 +82,18 @@ The plugin never installs or updates other plugins.
 - **Files outside the vault**: the plugin's code does not read or write any
 - **Notes it creates**: yearly to weekly sheets and daily notes inside the folders in the settings, only when a yearly sheet for this plugin exists. The buttons for today's note and for a new project create one note even without a yearly sheet. It never overwrites a note that already exists
 - **Notes it changes**:
-  - Sheets for periods that are not over: fills empty goal sections, adds links to empty reverse-planning sections (blank lines, `-`, and `- [ ]` count as empty), and adds missing goals when you press **写す**
+  - Sheets for periods that are not over: fills empty goal sections, adds links to empty reverse-planning sections (blank lines, `-`, and `- [ ]` count as empty; lines such as `- [?]` or only a date are kept), and adds missing goals when you press **写す**
   - Daily notes: check marks, and draft questions when you press the button
   - Task notes: properties such as `状態` and `完了日`, when you press **完了** or check the task in a daily note
   - Monthly review and replan notes: one property that records your choice
-- **Settings**: `data.json` in the plugin folder
+- **Settings**: `data.json` in the plugin folder. If the file is damaged and cannot be read, the plugin starts with default settings and keeps the original as `data-読めなかった設定.json` before saving new ones
 - **Kept on this device only** (Obsidian's local storage): the last known state of synced check marks, and the names of notes you deleted so that they are not created again
 
 Things worth knowing:
 
 - While the plugin is on, it wraps Obsidian's function for opening links. When you click a link to a period note that does not exist yet, inside a sheet, the note is created from your template instead of being empty. Turning the plugin off removes the wrapper
 - The setting **週番号をISOにそろえる** (off by default) makes weeks start on Monday in the whole app
-- A note in the task folder counts as a task only if its `状態` property has a value. The plugin does not write to other notes there
+- A note in the task folder counts as a task only if its `状態` property has a value. The plugin does not write to other notes there, or to unfinished tasks archived in TaskNotes
 - Notes you delete are not created again, as long as they are among the last 300 deleted and you do not re-create the sheet above them
 
 It also reads some settings of Periodic Notes, Calendar, and Obsidian that are not part of the public plugin API. An update to those apps can break these parts.

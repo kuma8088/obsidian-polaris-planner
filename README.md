@@ -44,7 +44,7 @@ An AI can miss things. If the answer does not convince you, do not install the p
 
 ## Install
 
-This plugin is not listed in the community plugins directory. To install it by hand:
+This plugin is listed in the [Obsidian community directory](https://community.obsidian.md/plugins/polaris-planner). If you cannot find it in the Obsidian app, install it by hand:
 
 1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [release](https://github.com/kuma8088/obsidian-polaris-planner/releases).
 2. **Before you add them to Obsidian**, check the code as described above.
@@ -101,7 +101,8 @@ It also reads some settings of Periodic Notes, Calendar, and Obsidian that are n
 ## Tested on
 
 - Obsidian 1.16.2 on macOS 27 (Apple silicon)
-- Not tested: Windows, Linux, iPhone, iPad, Android, and using two devices with sync. The plugin does not use desktop-only features, so it can be turned on there, but we have not confirmed that it works
+- Obsidian 1.16.2 on Windows 11 (ARM, running in Parallels Desktop on a Mac)
+- Not tested: x64 (Intel or AMD) Windows PCs, Linux, iPhone, iPad, Android, and using two devices with sync. The plugin does not use desktop-only features, so it can be turned on there, but we have not confirmed that it works
 
 ## Develop
 

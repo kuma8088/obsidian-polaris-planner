@@ -60,7 +60,9 @@ This plugin is listed in the [Obsidian community directory](https://community.ob
 
 Back up your vault before you try this in a vault you already use.
 
-**To update**, replace only the three files and restart Obsidian. Keep `data.json`, which holds your settings.
+**To update**, replace only the three files and restart Obsidian. Keep `data.json`, which holds your settings. Your notes do not change.
+
+If you update from 0.1.0 to 0.1.1, also change one TaskNotes setting. If the home view shows a red message at the top, open the TaskNotes settings, go to **外観と操作** (Appearance), and turn off **チェックボックスの横に変換ボタンを表示** (the convert button next to checkboxes). While it is on with the TaskNotes defaults, pressing the small icon next to a task or goal replaces that line with a link and creates a note outside the task folder.
 
 **To stop using it**, turn the plugin off. Your notes stay readable as plain Markdown. Code blocks marked `polaris-planner` remain, and you can delete them without affecting what you wrote.
 
@@ -84,19 +86,19 @@ The plugin never installs or updates other plugins.
 - **Notes it changes**:
   - Sheets for periods that are not over: fills empty goal sections, adds links to empty reverse-planning sections (blank lines, `-`, and `- [ ]` count as empty; lines such as `- [?]` or only a date are kept), and adds missing goals when you press **写す**
   - Daily notes: check marks, and draft questions when you press the button
-  - Task notes: properties such as `状態` and `完了日`, when you press **完了** or check the task in a daily note
+  - Task notes: properties such as `状態` and `完了日`, when you press **完了** or check the task in a daily note. Recurring tasks are completed in TaskNotes: press **開く**, then the circle next to the name at the top of the note
   - Monthly review and replan notes: one property that records your choice
 - **Settings**: `data.json` in the plugin folder. If the file is damaged and cannot be read, the plugin starts with default settings and keeps the original as `data-読めなかった設定-<date and time>.json` before saving new ones. To restore it, fix its contents, put them back in `data.json`, and restart Obsidian
 - **Kept on this device only** (Obsidian's local storage): the last known state of synced check marks, and the names of notes you deleted so that they are not created again
 
 Things worth knowing:
 
-- While the plugin is on, it wraps Obsidian's function for opening links. When you click a link to a period note that does not exist yet, inside a sheet, the note is created from your template instead of being empty. Turning the plugin off removes the wrapper
+- While the plugin is on, it wraps Obsidian's function for opening links. When you click a link to a period note that does not exist yet, inside a sheet, the note is created from your template instead of being empty. The same applies to links to sheets in this plugin's daily notes. If that year has no yearly sheet, a message appears and no note is created. Turning the plugin off removes the wrapper
 - The setting **週番号をISOにそろえる** (off by default) makes weeks start on Monday in the whole app
 - A note in the task folder counts as a task only if its `状態` property has a value. The plugin does not write to other notes there, or to unfinished tasks archived in TaskNotes
 - Notes you delete are not created again, as long as they are among the last 300 deleted and you do not re-create the sheet above them
 
-It also reads some settings of Periodic Notes, Calendar, and Obsidian that are not part of the public plugin API. An update to those apps can break these parts.
+It also uses parts of Periodic Notes, Calendar, TaskNotes, and Obsidian that are not part of the public plugin API. An update to those apps can break these parts.
 
 ## Tested on
 

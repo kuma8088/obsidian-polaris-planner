@@ -803,3 +803,41 @@ test('BOMがあるノートでも、写す、文字だけの仕事の完了、�
   const src = require('node:fs').readFileSync(process.env.MAIN || require.resolve('../src/main.js'), 'utf8'); assert.equal(src.match(/vault\.process\(/g).length, 1); // 書き換えは、BOMを見る edit だけを通す（質問の下書きも）
   const e = SYNC({ [day]: B + LINE(' '), [MEMO]: '---\n状態: これから\n---\n' }); await e.p.sync(day); e.data.set(MEMO, '---\n状態: 完了\n---\n'); await e.p.sync(day); assert.equal(e.p.rows.length, 1); assert.equal(e.data.get(day), B + LINE('x')); // そろえた直後も、予定が消えない
 });
+
+/* ---- 0.1.1 ---- */
+test('日のノートの頭の週へのリンク：1年のノートがなければ空のノートを作らず知らせ、あればひな形から作る。人の日記には手を出さない', async () => {
+  const open = async (year, link, body = '[[2026-W52]]\n\n```polaris-planner\n今日\n```\n', from = '01_計画/2026/04_日/2026-12-26.md') => {
+    const v = OLD({ ...TPLS, ...(year ? { [`01_計画/${year}/${year}.md`]: PLANNED } : {}), [from]: body }); await v.workspace.openLinkText(link, from); return v;
+  };
+  for (const [year, link] of [['2027', '2026-W52'], ['2027', '2026-W53'], ['', '2026-W52'], ['2027', '2026-12'], ['2027', '2026']]) {
+    const v = await open(year, link); assert.deepEqual(v.log, [], link); assert.equal(said.length, 1); assert.match(said[0], new RegExp(`「2026」がないので、「${link}」は作りませんでした`));
+  }
+  const made = await open('2026', '2026-W52'); assert.deepEqual(made.log, ['作る 01_計画/2026/03_週/2026-W52.md', 'Obsidianへ 2026-W52']); assert.deepEqual(said, []);
+  // CRLFのノートでも同じ
+  assert.deepEqual((await open('2027', '2026-W52', '[[2026-W52]]\r\n\r\n```polaris-planner\r\n今日\r\n```\r\n')).log, []);
+  // 日のノートが読めなければ、空のノートを作らせない
+  const bad = OLD({ ...TPLS, [`01_計画/2027/2027.md`]: PLANNED, '01_計画/2026/04_日/2026-12-26.md': 'x' }), read = bad.vault.cachedRead; bad.vault.cachedRead = async f => { if (/2026/.test(f.path)) throw Error('読めない'); return read(f); }; await bad.workspace.openLinkText('2026-W52', '01_計画/2026/04_日/2026-12-26.md'); assert.deepEqual(bad.log, []);
+  // このプラグインの日のノートではないもの、日付へのリンク、ほかの場所の日記は、これまでどおりObsidianに任せる
+  for (const [link, ...rest] of [['2026-W52', '[[2026-W52]]\n'], ['2026-W52', '```polaris-planner\n実践設定\n```\n'], ['2026-12-27'], ['2026-W52', undefined, 'Daily/2026-12-26.md'], ['2026-W52', undefined, '01_計画/メモ.md'], ['2026-W52', undefined, '01_計画/自分の日記/2026-12-26.md'], ['買い物']]) assert.deepEqual((await open('2027', link, ...rest)).log, [`Obsidianへ ${link}`], String([link, ...rest]));
+});
+test('ホームから移る先は、初めから元の表示で開く。ホームを編集で見ているときと、ほかのノートからは、これまでどおり', async () => {
+  const { p, vault } = OLD({ 'ホーム.md': '', [MEMO]: 'x' }), f = vault.getFileByPath(MEMO), leaf = { openFile: (file, state) => [file.path, state] }; p.modes = new WeakMap();
+  assert.deepEqual(p.openIn(leaf, f), [MEMO, undefined]); // 新しいタブ
+  p.modes.set(leaf, { path: 'ホーム.md', mode: 'preview', back: 'source' }); assert.deepEqual(p.openIn(leaf, f), [MEMO, { state: { mode: 'source' } }]);
+  assert.deepEqual(p.openIn(leaf, vault.getFileByPath('ホーム.md')), ['ホーム.md', undefined]);
+  p.modes.set(leaf, { path: 'ホーム.md', mode: 'preview', back: 'preview' }); assert.deepEqual(p.openIn(leaf, f)[1], { state: { mode: 'preview' } }); // ふだんから閲覧で見る人
+  p.modes.set(leaf, { path: 'ホーム.md', mode: 'source', back: 'preview' }); assert.equal(p.openIn(leaf, f)[1], undefined);
+  p.modes.set(leaf, { path: MEMO, mode: 'preview', back: 'source' }); assert.equal(p.openIn(leaf, f)[1], undefined);
+  assert.equal(p.hasCard(), false); p.app.plugins.plugins.tasknotes = { settings: {} }; assert.equal(p.hasCard(), true); p.app.plugins.plugins.tasknotes.settings.showTaskCardInNote = false; assert.equal(p.hasCard(), false);
+});
+test('TaskNotesの「タスクノートに変換」の印が、行をこわす設定のときだけ知らせる', () => {
+  const { p } = OLD({}), on = o => { p.app.plugins.plugins.tasknotes = { settings: { enableInstantTaskConvert: true, preserveCheckboxOnConvert: true, inlineTaskConvertFolder: '', tasksFolder: '03_タスク', ...o } }; return p.converts(); };
+  assert.equal(p.converts(), false); // TaskNotesがない
+  assert.equal(on({ inlineTaskConvertFolder: '{{currentNotePath}}', preserveCheckboxOnConvert: false }), true); // TaskNotesの初めの設定
+  assert.equal(on({ inlineTaskConvertFolder: '{{currentNotePath}}' }), true); assert.equal(on({ preserveCheckboxOnConvert: false }), true); assert.equal(on({ tasksFolder: 'TaskNotes' }), true);
+  assert.equal(on({}), false); assert.equal(on({ inlineTaskConvertFolder: '03_タスク/' }), false); assert.equal(on({ enableInstantTaskConvert: false, inlineTaskConvertFolder: '{{currentNotePath}}' }), false);
+});
+test('繰り返しの仕事は、予定日が先に進んでいたら、丸を押すよう案内しない', () => {
+  assert.match(c.repeatHint({ 予定日: '2027-01-18' }, D, true), /次は1月18日（月）です/); assert.ok(!/丸/.test(c.repeatHint({ 予定日: '2027-01-18' }, D, true)));
+  for (const d of [D, '2027-01-11', undefined, '来週']) { assert.match(c.repeatHint({ 予定日: d }, D, true), /開いて、名前の左の丸/); assert.match(c.repeatHint({ 予定日: d }, D, false), /タスクビューを開く/); }
+});

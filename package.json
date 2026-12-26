@@ -1,6 +1,6 @@
 {
   "name": "obsidian-polaris-planner",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Show today's tasks together with the one-year goal they lead to.",
   "license": "MIT",

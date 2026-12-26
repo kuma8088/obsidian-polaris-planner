@@ -60,7 +60,7 @@ This plugin is listed in the [Obsidian community directory](https://community.ob
 
 Back up your vault before you try this in a vault you already use.
 
-**To update**, replace only the three files and restart Obsidian. Keep `data.json`, which holds your settings. Your notes do not change.
+**To update**, first copy your vault folder as a backup. Then replace only the three files and restart Obsidian. Keep `data.json`, which holds your settings. Your notes do not change.
 
 If you update from 0.1.0 to 0.1.1, also change one TaskNotes setting. If the home view shows a red message at the top, open the TaskNotes settings, go to **外観と操作** (Appearance), and turn off **チェックボックスの横に変換ボタンを表示** (the convert button next to checkboxes). While it is on with the TaskNotes defaults, pressing the small icon next to a task or goal replaces that line with a link and creates a note outside the task folder.
 
@@ -102,9 +102,9 @@ It also uses parts of Periodic Notes, Calendar, TaskNotes, and Obsidian that are
 
 ## Tested on
 
-- Obsidian 1.16.2 on macOS 27 (Apple silicon)
-- Obsidian 1.16.2 on Windows 11 (ARM, running in Parallels Desktop on a Mac)
-- Not tested: x64 (Intel or AMD) Windows PCs, Linux, iPhone, iPad, Android, and using two devices with sync. The plugin does not use desktop-only features, so it can be turned on there, but we have not confirmed that it works
+- Version 0.1.0: Obsidian 1.16.2 on macOS 27 (Apple silicon) and on Windows 11 (ARM, running in Parallels Desktop on a Mac)
+- The changes in 0.1.1: only Obsidian 1.16.2 for Linux, running in Docker on a Mac
+- Not tested: x64 (Intel or AMD) Windows PCs, regular Linux PCs, iPhone, iPad, Android, and using two devices with sync. The plugin does not use desktop-only features, so it can be turned on there, but we have not confirmed that it works
 
 ## Develop
 

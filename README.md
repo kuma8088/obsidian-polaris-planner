@@ -102,8 +102,7 @@ It also uses parts of Periodic Notes, Calendar, TaskNotes, and Obsidian that are
 
 ## Tested on
 
-- Version 0.1.0: Obsidian 1.16.2 on macOS 27 (Apple silicon) and on Windows 11 (ARM, running in Parallels Desktop on a Mac)
-- The changes in 0.1.1: only Obsidian 1.16.2 for Linux, running in Docker on a Mac
+- Obsidian 1.16.2 on macOS 27 (Apple silicon) and on Windows 11 (ARM, running in Parallels Desktop on a Mac)
 - Not tested: x64 (Intel or AMD) Windows PCs, regular Linux PCs, iPhone, iPad, Android, and using two devices with sync. The plugin does not use desktop-only features, so it can be turned on there, but we have not confirmed that it works
 
 ## Develop

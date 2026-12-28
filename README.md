@@ -50,7 +50,7 @@ This plugin is listed in the [Obsidian community directory](https://community.ob
 2. **Before you add them to Obsidian**, check the code as described above.
 3. Create the folder `.obsidian/plugins/polaris-planner/` in your vault and put the three files in it. `.obsidian` is a hidden folder.
 4. Copy the files in [templates](templates) (get them with **Code → Download ZIP** on this page) to a folder named `08_テンプレート` in your vault.
-5. Under **Settings → Core plugins**, turn on **Daily notes** and set it as follows. If you already use other values, keep them and enter the same folder and format in this plugin's settings instead. The format must end with `YYYY-MM-DD`.
+5. Under **Settings → Core plugins**, turn on **Daily notes** and set it as follows. If you already use other values, keep them and enter the same folder and format in this plugin's settings instead. The format must end with `YYYY-MM-DD`. If you keep using your own template, open `デイリーノート`, one of the files you copied in step 4, copy everything from the `実践設定シート` heading through the end of the `今日の予定` section, and paste it into your own template. Do not change the heading names. Without these headings, the tasks you write in your notes do not appear in the home view.
    - New file location: `01_計画`
    - Date format: `YYYY/[04_日]/YYYY-MM-DD`
    - Template file location: `08_テンプレート/デイリーノート`

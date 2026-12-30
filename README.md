@@ -102,7 +102,7 @@ It also uses parts of Periodic Notes, Calendar, TaskNotes, and Obsidian that are
 
 ## Tested on
 
-- Obsidian 1.16.2 on macOS 27 (Apple silicon) and on Windows 11 (ARM, running in Parallels Desktop on a Mac). For the changes in 0.1.2, the list of plans and marking a plan as done were tested on macOS, and the rest on the Linux app in Docker. They have not been tested on Windows yet
+- Obsidian 1.16.2 on macOS 27 (Apple silicon) and on Windows 11 (ARM, running in Parallels Desktop on a Mac). For the changes in 0.1.2, the list of plans and marking a plan as done were tested on macOS and Windows, the position of the 今日の実践設定シート section on Windows, and the rest on the Linux app in Docker
 - Not tested: x64 (Intel or AMD) Windows PCs, regular Linux PCs, iPhone, iPad, Android, and using two devices with sync. The plugin does not use desktop-only features, so it can be turned on there, but we have not confirmed that it works
 
 ## Develop

@@ -50,13 +50,13 @@ This plugin is listed in the [Obsidian community directory](https://community.ob
 2. **Before you add them to Obsidian**, check the code as described above.
 3. Create the folder `.obsidian/plugins/polaris-planner/` in your vault and put the three files in it. `.obsidian` is a hidden folder.
 4. Copy the files in [templates](templates) (get them with **Code → Download ZIP** on this page) to a folder named `08_テンプレート` in your vault.
-5. Under **Settings → Core plugins**, turn on **Daily notes** and set it as follows. If you already use other values, keep them and enter the same folder and format in this plugin's settings instead. The format must end with `YYYY-MM-DD`. If you keep using your own template, open `デイリーノート`, one of the files you copied in step 4, copy everything from the `実践設定シート` heading through the end of the `今日の予定` section, and paste it into your own template. Do not change the heading names. Without these headings, the tasks you write in your notes do not appear in the home view.
+5. Under **Settings → Core plugins**, turn on **Daily notes** and set it as follows. If you already use other values, keep them: as long as this plugin's folder and format are left at their defaults, it reads today's note from the place set in Obsidian. Plans you already write there appear in the home view as they are. The plugin looks for them under the heading in this plugin's settings, then the heading in the [Day Planner](https://github.com/ivan-lednev/obsidian-day-planner) settings, then `今日の予定`; if none is found, the home view lets you pick a heading. To also use the `デイリータスクの選択` list and the question sentences with your own template, open `デイリーノート`, one of the files you copied in step 4, copy everything from the `実践設定シート` heading through the end of the `今日の予定` section, and paste it into your template without changing the heading names.
    - New file location: `01_計画`
    - Date format: `YYYY/[04_日]/YYYY-MM-DD`
    - Template file location: `08_テンプレート/デイリーノート`
 6. Restart Obsidian and turn on **Polaris Planner** under **Settings → Community plugins**.
-7. Create a note named `ホーム.md` that contains the empty code block shown above.
-8. Reopen the note and press the button to create the yearly note. In December there are two buttons, for this year and next year. You can create only next year's.
+7. Click the house icon in the left ribbon (**ホームを開く**). It creates `ホーム.md` with the empty code block shown above if the note does not exist, and opens it.
+8. Press the button (**2027年の目標を作る**) to create the yearly note. In December there are two buttons, for this year and next year. You can create only next year's.
 
 Back up your vault before you try this in a vault you already use.
 
@@ -102,7 +102,7 @@ It also uses parts of Periodic Notes, Calendar, TaskNotes, and Obsidian that are
 
 ## Tested on
 
-- Obsidian 1.16.2 on macOS 27 (Apple silicon) and on Windows 11 (ARM, running in Parallels Desktop on a Mac)
+- Obsidian 1.16.2 on macOS 27 (Apple silicon) and on Windows 11 (ARM, running in Parallels Desktop on a Mac). For the changes in 0.1.2, the list of plans and marking a plan as done were tested on macOS, and the rest on the Linux app in Docker. They have not been tested on Windows yet
 - Not tested: x64 (Intel or AMD) Windows PCs, regular Linux PCs, iPhone, iPad, Android, and using two devices with sync. The plugin does not use desktop-only features, so it can be turned on there, but we have not confirmed that it works
 
 ## Develop

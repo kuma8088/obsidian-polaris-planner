@@ -841,3 +841,208 @@ test('繰り返しの仕事は、予定日が先に進んでいたら、丸を�
   assert.match(c.repeatHint({ 予定日: '2027-01-18' }, D, true), /次は1月18日（月）です/); assert.ok(!/丸/.test(c.repeatHint({ 予定日: '2027-01-18' }, D, true)));
   for (const d of [D, '2027-01-11', undefined, '来週']) { assert.match(c.repeatHint({ 予定日: d }, D, true), /開いて、名前の左の丸/); assert.match(c.repeatHint({ 予定日: d }, D, false), /タスクビューを開く/); }
 });
+
+/* ---- 0.1.2：前から書いてある予定 ---- */
+const T = (text, h = 'Today', d = '2026-12-28') => c.readAgenda(text, h, d), brief = rows => rows.map(r => [r.clock, r.text, r.done, r.box]);
+test('Day Plannerの時刻の形を読む。終わりのない時刻、am/pm、点、タグが前、文の中', () => {
+  const s = x => { const r = c.readSlot(x); return r && [r.start, r.minutes, r.rest]; };
+  assert.deepEqual(s('10:00 - 10:30 Wake up'), [600, 30, 'Wake up']); assert.deepEqual(s('7:00 Wake'), [420, null, 'Wake']); assert.deepEqual(s('9.30 - 10.15 Read'), [570, 45, 'Read']);
+  assert.deepEqual(s('9:00 am - 1:30 pm Work'), [540, 270, 'Work']); assert.deepEqual(s('12:00 pm Lunch'), [720, null, 'Lunch']); assert.deepEqual(s('12:15 am Sleep'), [15, null, 'Sleep']); assert.deepEqual(s('930am Standup'), [570, null, 'Standup']); assert.deepEqual(s('9am - 10am Call'), [540, 60, 'Call']);
+  assert.deepEqual(s('9:00〜10:00 会議'), [540, 60, '会議']); assert.deepEqual(s('9:00から10:00まで 会議'), [540, 60, '会議']); assert.deepEqual(s('9：00 会議'), [540, null, '会議']); assert.deepEqual(s('23:30 - 0:30 夜勤'), [1410, 60, '夜勤']);
+  assert.deepEqual(s('#task 08:00 - 10:00 Write'), [480, 120, '#task Write']); assert.deepEqual(s('**9:00** 会議'), [540, null, '会議']); assert.deepEqual(s('⏰ 9:00 会議'), [540, null, '⏰ 会議']); assert.deepEqual(s('Meeting 10:00 - 11:00'), [600, 60, 'Meeting 10:00 - 11:00']);
+  for (const x of ['3本目の動画', '特典を 16:59 までに使う', '0.35.1 を出す', '12/25 16:59 に締め切り', '比率を [16:9](https://a.b/?t=10:00) にする', '1:234', '9 amazing things']) assert.equal(s(x), null, x);
+  assert.equal(c.readSlot('9:00 am - 1:30 pm Work').clock, '9:00 am – 1:30 pm'); assert.equal(c.readSlot('07:00-08:00 a').clock, '7:00 – 8:00');
+});
+test('チェックのない時刻の行、入れ子、やめた印、番号の行、引用の中を読む', () => {
+  const rows = T('# Day planner\n- 9:00 Standup\n- [ ] 10:00 - 12:00 Deep work\n\t- [ ] outline\n\t- [x] 11:00 - 11:30 review\n\t- memo\n\t- 14:00 の筋トレは明日に移した\n- [-] 13:00 cancelled\n- [>] 14:00 moved\n1. [ ] 15:00 numbered\n> - [ ] 16:00 quoted\n- [/] 17:00 half\n- [ ] \n- note only\n', 'Day planner');
+  assert.deepEqual(brief(rows), [['9:00', 'Standup', false, false], ['10:00 – 12:00', 'Deep work', false, true], ['11:00 – 11:30', 'review', true, true], ['15:00', 'numbered', false, true], ['16:00', 'quoted', false, true], ['17:00', 'half', false, false]]);
+  assert.deepEqual(rows[1].kids.map(k => k.text), ['outline']);
+  assert.deepEqual(brief(T('## Today\n- [x] 9:00 上\n\t- [ ] 残り\n\t- [x] 済み\n')), [['9:00', '上', true, true], ['', '残り', false, true]]); // 上が終わっていても、残りは出す
+});
+test('今日ではない行を分ける', () => {
+  const far = text => T(text).map(r => [r.text, r.later]);
+  assert.deepEqual(far('#### Today\n- [ ] a\n\n先の予定\n- [ ] b\n\n昨日からの引き継ぎ（時間はまだ）\n- [ ] c\n\n明日に回したもの\n- [ ] d\n---\n- [ ] e\n##### 明日\n- [ ] f\n\n今日のこと\n- [ ] g\n##### 午後\n- [ ] h\n'), [['a', false], ['b', true], ['c', false], ['d', true], ['e', false], ['f', true], ['g', true], ['h', false]]);
+  const o = (x, d = '2026-12-28') => c.otherDay(x, d);
+  for (const x of ['12/30 レンタカーで行く', '12/29 13:00 美容室', '12/29（火）10:00 会う', '1/5 仕事始め', '2027-01-05 仕事始め', '12月30日 帰る', '12/29〜12/31 帰省', '明日 13:00 美容室', '#Work 12/30 会議', '書く ⏳ 2026-12-30']) assert.equal(o(x), true, x);
+  for (const x of ['12/30 のレンタカーを予約する', '12/30 までに出す', '12/26 に出した動画を見る', '12/28 会議', '12/27 残り', '明日の準備をする', '1.5 時間歩く', '書く ⏳ 2026-12-28', '書く 📅 2026-12-30']) assert.equal(o(x), false, x);
+  for (const x of ['今日の準備', '明日の準備', '今日進めること', '時間を決めていないこと']) assert.equal(T(`## Today\n\n${x}\n- [ ] a\n`)[0].later, false, x);
+});
+test('同じ文の行が2つあっても、押した行だけを変える。ノートが変わって決められなければ触らない', () => {
+  const t = '## Today\r\n- [ ] 休憩 #a\r\n- [ ] 9:00 会議\r\n- [ ] 休憩 #a\r\n', [one, , two] = T(t);
+  const done = c.tickRow(t, two, true); assert.equal(done, '## Today\r\n- [ ] 休憩 #a\r\n- [ ] 9:00 会議\r\n- [x] 休憩 #a\r\n'); assert.equal(c.tickRow(done, two, false), t);
+  assert.equal(c.tickRow('足した行\n' + t, one, true), '足した行\n' + t.replace('- [ ] 休憩', '- [x] 休憩')); // 上に行が足されても、同じ行を変える
+  assert.equal(c.tickRow(t + '- [ ] 休憩 #a\r\n', two, true), null); assert.equal(c.tickRow(t.replace('9:00 会議', '9:00 打ち合わせ'), T(t)[1], true), null);
+  assert.equal(c.tickRow(done, two, true), done); // もう終わっていれば、そのまま
+  const q = '> - [ ] 16:00 x\n1. [ ] y\n', r = T('# Today\n' + q); assert.equal(c.tickRow('# Today\n' + q, r[0], true), '# Today\n> - [x] 16:00 x\n1. [ ] y\n'); assert.equal(c.tickRow('# Today\n' + q, r[1], true), '# Today\n> - [ ] 16:00 x\n1. [x] y\n');
+});
+test('予定の見出しを探す。少し違う書き方、Day Plannerの見出し、選ぶ候補', () => {
+  const pick = (t, w) => c.pickHeading(t, w, D);
+  assert.equal(pick('## 📌 Today（リモート）\n- [ ] a', ['Today']), '📌 Today（リモート）'); assert.equal(pick('## Today\n- [ ] a\n## Today（休日）\n- [ ] b', ['Today']), 'Today');
+  assert.equal(pick('## 今日の予定\n- [ ] \n# Schedule\n- 9:00 a', ['今日の予定', 'Schedule']), 'Schedule'); assert.equal(pick('## 今日の予定\n- [ ] \n', ['Day planner', '今日の予定']), '今日の予定'); assert.equal(pick('a\n', ['Day planner']), '');
+  assert.equal(pick('- [ ] 9:00 a\n', ['Day planner', '*']), '*');
+  const t = '---\na: 1\n---\n- [ ] 6:00 start\n# My day\n## Morning\n- [ ] 9:00 a\n- 10:00 b\n## 買い物\n- [ ] 牛乳\n## Tomorrow\n- [ ] 9:00 c\n```\n- [ ] 9:00 code\n```\n';
+  assert.deepEqual(c.offers(t, D).map(x => [x.name, x.timed, x.count]), [['Morning', 2, 2], ['My day', 2, 3], ['*', 1, 1], ['買い物', 0, 1]]);
+});
+test('いちばん上に出す1つを、今の時刻で選ぶ', () => {
+  const items = T('## Today\n- [x] 6:00 - 7:00 朝\n- [ ] 7:00 - 13:00 仕上げ\n- [ ] 13:00 - 18:00 撮影\n- 15:00 電話\n- [ ] 19:00 就寝\n- [ ] 予約\n'), at = (h, m = 0) => { const x = c.arrange(items, h * 60 + m); return [x.kind, x.top?.text, x.next.map(y => y.text), x.free.length, x.missed.map(y => y.text), x.gone.length]; };
+  assert.deepEqual(at(6, 30), ['つぎ', '仕上げ', ['撮影', '電話', '就寝'], 1, [], 1]); assert.deepEqual(at(12, 59), ['いま', '仕上げ', ['撮影', '電話', '就寝'], 1, [], 1]); assert.deepEqual(at(13), ['いま', '撮影', ['電話', '就寝'], 1, ['仕上げ'], 1]);
+  assert.deepEqual(at(18, 30), ['いま', '電話', ['就寝'], 1, ['仕上げ', '撮影'], 1]); assert.deepEqual(at(19), ['いま', '就寝', [], 1, ['仕上げ', '撮影'], 2]);
+  assert.equal(c.arrange(T('## Today\n- [ ] 9:00 - 10:00 a\n- [ ] 予約\n'), 720).kind, '時間が過ぎた予定'); assert.equal(c.arrange(T('## Today\n- [ ] 予約\n'), 720).kind, '時間なし'); assert.equal(c.arrange([], 720).top, null);
+});
+test('残りの時間と、始まるまでの時間', () => {
+  const [a, b, x] = T('## Today\n- [ ] 7:00 - 13:00 a\n- [ ] 14:00 b\n- [ ] c\n'); assert.equal(c.remain(a, 'いま', 630), 'あと2時間30分'); assert.equal(c.remain(a, 'いま', 779), 'あと1分'); assert.equal(c.remain(b, 'つぎ', 810), '30分後'); assert.equal(c.remain(b, 'いま', 850), ''); assert.equal(c.remain(x, '時間なし', 1), ''); assert.equal(c.remain(null, '', 1), '');
+});
+test('長い行は、意味の切れ目で短くする。書いてある文は変えない', () => {
+  const s = c.shorten;
+  assert.equal(s('スタバで4本目の動画の仕上げ（構成の続き、タイトル、画像、デモ）。13時までに撮影できる状態にする #Business'), 'スタバで4本目の動画の仕上げ');
+  assert.equal(s('TikTok に、ショートの1本目（トークンが1.49倍）をスマホから出す。2日に1本くらい（[決定](a/b.md)） #Business'), 'TikTok に、ショートの1本目をスマホから出す');
+  assert.equal(s('「長い題。二つめの文も入った題」を出す準備をして、確かめてから公開する'), '「長い題。二つめの文も入った題」を出す準備をして、確かめてから公開する');
+  assert.equal(s('AeroBike #Training → [[20_Areas/health/index|健康管理]]'), 'AeroBike'); assert.equal(s('Building business #Business：Jay の動画'), 'Building business：Jay の動画'); assert.equal(s('（全部がかっこの中に入っている、とても長い一行の予定です）'), '（全部がかっこの中に入っている、とても長い一行の予定です）');
+  assert.equal(s('Write 🔼 🔁 every day ⏳ 2026-12-28 📅 2026-12-30'), 'Write'); assert.deepEqual(c.tagsOf('- [ ] a #Work #仕事/会議 [x](b#c) #123'), ['Work', '仕事/会議']);
+});
+test('書いてあるだけの予定の完了は、その1行だけを変え、元に戻すと同じになる。過ぎた日を見ているあいだと、行が分からないときは変えない', async () => {
+  const day = DAY_OF(D), t = '---\ndate: x\n---\n## 今日の予定\n\n- [ ] 9:00 - 10:00 休憩\n- [ ] 休憩\n- 11:00 電話\n- [ ] 休憩\n', v = SYNC({ [day]: t }); v.p.queue = () => {}; await v.p.sync(day);
+  assert.equal(v.data.get(day), t); assert.deepEqual(v.p.agenda.map(r => [r.text, r.key]), [['休憩', ''], ['休憩', ''], ['電話', ''], ['休憩', '']]);
+  const last = v.p.agenda[3]; await v.p.finishRow(last, true); assert.equal(v.data.get(day), t.replace(/- \[ \] 休憩\n$/, '- [x] 休憩\n')); await v.p.finishRow(last, false); assert.equal(v.data.get(day), t);
+  v.data.set(day, t + '- [ ] 休憩\n'); await v.p.finishRow(last, true); assert.equal(v.data.get(day), t + '- [ ] 休憩\n'); assert.match(said.at(-1), /行が変わっていた/);
+  v.p.settings.date = '2000-01-01'; await v.p.finishRow(last, true); assert.equal(v.data.get(day), t + '- [ ] 休憩\n');
+});
+test('ひな形のファイルがなくても、年から週までのノートを作れる。日のノートを前からの場所に書いている人には、日を作らず、知らせも出さない', async () => {
+  const fs = require('node:fs'), at = require('node:path').join(__dirname, '../templates'); for (const f of fs.readdirSync(at).filter(x => x.endsWith('.md'))) assert.equal(c.TEMPLATES[`08_テンプレート/${f}`].replace(/polaris-planner|polaris-planner/g, ''), fs.readFileSync(`${at}/${f}`, 'utf8').replace(/polaris-planner|polaris-planner/g, ''), f);
+  const v = OLD({ 'Daily/2027-01-15.md': '# Day planner\n- [ ] 9:00 a\n' }, { core: { folder: 'Daily' } }); assert.equal(v.p.dailyPath(), 'Daily/2027-01-15.md'); assert.equal(await v.p.makeSheet('2027'), true); const n = said.length; await v.p.grow();
+  assert.ok(v.data.get(YEAR).includes('## リバースプランニング')); assert.ok(v.data.has('01_計画/2027/03_週/2027-W02.md')); assert.equal([...v.data.keys()].filter(x => /\d-\d\d-\d\d\.md$/.test(x)).length, 1); assert.equal(said.slice(n).filter(x => /作れませんでした/.test(x)).length, 0);
+  const own = OLD({ 'Daily/2027-01-15.md': '' }, { core: { folder: 'Daily' } }); own.p.settings.dailyFolder = '日記'; assert.equal(own.p.dailyPath(), '日記/2027/04_日/2027-01-15.md'); // 自分で場所を決めた人は、そのまま
+});
+const SLOTS = async (note, tasks = {}, minute = 600) => {
+  const day = DAY_OF(D), v = SYNC({ [day]: `## 今日の予定\n${note}`, ...Object.fromEntries(Object.entries(tasks).map(([k, y]) => [`03_タスク/${k}.md`, `---\n状態: ${y}\n---\n`])) }); v.p.queue = () => {}; v.p.minute = () => minute;
+  v.p.app.metadataCache.getFileCache = f => { const m = (v.data.get(f.path) || '').match(/^---\n状態: (.*)\n/); return { frontmatter: m ? { 状態: m[1] } : {} }; }; await v.p.sync(day);
+  const h = Object.create(PolarisPlanner.Home.prototype); h.plugin = v.p; h.app = v.p.app; const x = h.slots(), n = i => i && (i.task ? `仕事:${i.task.name}` : i.text) + (i.kids.length ? `{${i.kids.map(k => k.text)}}` : '');
+  return { v, day, x, see: { own: x.own, top: n(x.top) || '', kind: x.kind, next: x.next.map(n), free: x.free.map(n), missed: x.missed.map(n), gone: x.gone.map(n), later: x.later.map(n) } };
+};
+test('見直し：チェックのない親の時刻が過ぎても、終わっていない子を隠さない', async () => {
+  const { see } = await SLOTS('- 9:00 - 12:00 作業\n\t- [ ] 請求書を送る\n- 8:00 - 9:00 移動\n', {}, 780); assert.equal(see.top, '作業{請求書を送る}'); assert.deepEqual(see.gone, ['移動']);
+});
+test('見直し：文の中でふれているだけのタスクは、行を完了にしても完了にしない', async () => {
+  const { v, day, x } = await SLOTS('- [ ] [[A]] の進め方を聞く\n- [ ] [[A]] の資料を印刷する\n', { A: 'これから' }); assert.equal(x.items.length, 2); await v.p.finishRow(x.items[0], true);
+  assert.equal(v.data.get(day), '## 今日の予定\n- [x] [[A]] の進め方を聞く\n- [ ] [[A]] の資料を印刷する\n'); assert.match(v.data.get('03_タスク/A.md'), /状態: これから/);
+  const b = await SLOTS('- [ ] [[A]]\n', { A: 'これから' }); await b.v.p.finishRow(b.x.items[0], true); assert.match(b.v.data.get('03_タスク/A.md'), /状態: 完了/); // リンクだけの行は、タスクも完了にする
+});
+test('見直し：リンク付きのam/pm、同じ仕事の2行、明日の下のリンク', async () => {
+  const pm = await SLOTS('- [ ] 2:00 pm - 3:00 pm [[B]]\n', { B: 'これから' }); assert.deepEqual([pm.see.own, pm.see.kind, pm.x.top.start, pm.x.top.clock], [true, 'つぎ', 840, '2:00 pm – 3:00 pm']);
+  const two = await SLOTS('- [ ] 9:00 - 10:00 [[A]]\n\t- [ ] a1\n- [ ] 14:00 - 15:00 [[A]]\n\t- [ ] a2\n- [ ] 11:00 会議\n', { A: 'これから' }); assert.deepEqual([two.see.missed, two.see.top, two.see.next], [['仕事:A{a1}'], '会議', ['[[A]]{a2}']]);
+  const far = await SLOTS('- [ ] 11:00 会議\n### 明日\n- [ ] 10:00 [[A]]\n', { A: 'これから' }); assert.deepEqual([far.see.top, far.see.next, far.see.later], ['会議', [], ['[[A]]']]);
+  const usual = await SLOTS('- [ ] 9:00 - 10:00 [[A]]\n', { A: 'これから' }); assert.equal(usual.see.own, false); // リンクだけで使っている人の画面は、前のまま
+});
+test('見直し：「来年の目標づくり」「2-3 ページ読む」は今日の行。同じ文の行が別のまとまりへ動いたら触らない', () => {
+  for (const x of ['### 来年の目標づくり', '\n明日は早起きなので早く寝る', '### 明日の準備', '### 来週のプレゼン']) assert.equal(T(`## Today\n- [ ] a\n${x}\n- [ ] b\n`)[1].later, false, x);
+  for (const x of ['### 明日', '### 📅 明日の予定', '\n明日以降', '\n来週やること：', '### Tomorrow', '### 12/29（火）', '\n12/30 の予定', '\n明日へ回す']) assert.equal(T(`## Today\n- [ ] a\n${x}\n- [ ] b\n`)[1].later, true, x);
+  for (const x of ['2-3 ページ読む', '1/2 ページ目を直す', '3/4 終わらせる', '5-6 章を読む', '2/3 終わった資料を仕上げる', '1-2 時 会議', '1-2 案を出す']) assert.equal(c.otherDay(x, '2026-12-28'), false, x);
+  const t = '## Today\n- [ ] 薬\n### 明日\n- [ ] 薬\n', row = T(t)[0]; assert.equal(c.tickRow('## Today\n### 明日\n- [ ] 薬\n- [ ] 薬\n', row, true), null); assert.equal(c.tickRow(t, row, true), t.replace('[ ]', '[x]'));
+  assert.deepEqual(brief(T('## Today\n- 午前\n\t- [ ] 会議 10:00 - 11:00\n')).map(x => x[0]), ['10:00 – 11:00']);
+});
+
+/* ---- 予定として読むチェックのない行と、シートの囲み ---- */
+const HOME_FIX = async (note, files = {}, set = {}, minute = 600) => {
+  const day = DAY_OF(D), v = SYNC({ [day]: `## 今日の予定\n${note}`, ...files }); v.p.queue = () => {}; v.p.minute = () => minute; Object.assign(v.p.settings, set);
+  v.p.app.metadataCache.getFileCache = f => { const m = (v.data.get(f.path) || '').match(/^---\n([\s\S]*?)\n---/); return { frontmatter: m ? Object.fromEntries(m[1].split('\n').map(x => x.split(/:\s*/))) : undefined }; };
+  const was = JSON.stringify([...v.data]); await v.p.sync(day); assert.equal(JSON.stringify([...v.data]), was); // 読むだけで、ノートは変えない
+  const h = Object.create(PolarisPlanner.Home.prototype); h.plugin = v.p; h.app = v.p.app; const x = h.slots(), n = i => (i.task ? `仕事:${i.task.name}` : c.brief(i));
+  return { v, x, own: x.own, open: [x.top, ...x.next, ...x.free, ...x.missed].filter(i => i && !i.done).map(n), gone: x.gone.map(n), later: x.later.map(n) };
+};
+const TNOTE = (status, more = '') => `---\ntype: task\nstatus: ${status}\n${more}---\n本文`;
+test('時刻もチェックもない行は、タスクのノートへのリンクがあれば、時間なしの予定として出す', async () => {
+  const to = '[→Task](../../../Tasks/HDD%20を注文する.md)', line = `- HDD を注文する：[Seagate 4TB（店、29,980円）](https://example.com/a.html) ${to}\n`, r = await HOME_FIX(line, { 'Tasks/HDD を注文する.md': TNOTE('Not started') });
+  assert.deepEqual([r.own, r.open, r.x.kind, r.x.top.clock, r.x.top.box], [true, ['HDD を注文する'], '時間なし', '', false]);
+  for (const l of ['- [[HDD を注文する]]\n', '- 店で [[HDD を注文する|注文]] をする\n', '- 店に行く [→](<../../../Tasks/HDD を注文する.md>)\n', '* 店に行く [t](/Tasks/HDD%20を注文する.md#見出し)\n']) assert.equal((await HOME_FIX(l, { 'Tasks/HDD を注文する.md': TNOTE('未着手') })).open.length, 1, l);
+  assert.deepEqual((await HOME_FIX('- 失敗 12/12 09:15：メールの判定。原因はまだ [→タスク](../../../Tasks/a.md)\n', { 'Tasks/a.md': TNOTE('Not started') })).open, ['失敗 12/12 09:15']);
+  assert.deepEqual((await HOME_FIX('- 会議の準備 10:00 - 11:00 [[a]]\n', { 'Tasks/a.md': TNOTE('Not started') })).x.top.start, null); // 文の途中の時刻は、予定の時刻にしない
+  assert.deepEqual((await HOME_FIX('- 1/19（火）10:00 店へ行く [[a]]\n', { 'Tasks/a.md': TNOTE('Not started') })).later.length, 1); // 今日より先の行
+});
+test('タスクへのリンクがない行、タスクではないノートへのリンク、字下げした行は、出ないまま', async () => {
+  const files = { 'Tasks/a.md': TNOTE('Not started'), 'メモ/b.md': '---\ntitle: b\n---\n', '02_プロジェクト/p.md': '---\n状態: 進行中\n---\n', 'Tasks/z.md': TNOTE('Not started', 'tags: archived\n') };
+  for (const l of ['- 牛乳を買う\n', '- [[b]] を読んだ\n', '- [[ないノート]]\n', '- [[p]] の話をした\n', '- [[z]]\n', '- 図 ![[a]]\n', '- [店](https://example.com/a.md)\n', '- メモ\n\t- [[a]]\n', '- [-] [[a]]\n', '- [壊れた](%E0%A4%A.md)\n']) { const r = await HOME_FIX(l, files); assert.deepEqual([r.own, r.open, r.gone], [false, [], []], l); }
+});
+test('リンク先のタスクが終わっていれば、終わった予定に入れる。タスクを終えると読み直す', async () => {
+  for (const s of ['Done', 'done', '完了']) { const r = await HOME_FIX('- 出す [[a]]\n- [ ] 11:00 会議\n', { 'Tasks/a.md': TNOTE(s) }); assert.deepEqual([r.open, r.gone], [['会議'], ['出す a']], s); }
+  const { v } = await HOME_FIX('- 出す [[a]]\n- 送る [[b]]\n- 書く [[まだないノート]]\n', { 'Tasks/a.md': TNOTE('Not started'), 'メモ/b.md': 'b' });
+  assert.deepEqual(['Tasks/a.md', 'メモ/b.md', 'Tasks/まだないノート.md', 'メモ/c.md'].map(p => v.p.follows(v.vault.getFileByPath(p) || { path: p, basename: p.split('/').pop().replace('.md', '') })), [true, true, true, false]);
+});
+test('タスクのフォルダーの中のタスクは、2件にならず、完了のボタンも残る', async () => {
+  const T1 = { '03_タスク/見積もり.md': `---\n状態: これから\n予定日: ${D}\n---\n` };
+  for (const l of ['- [[見積もり]]\n', '- 見積もりを送る [[見積もり]]\n']) { const r = await HOME_FIX(l, T1); assert.deepEqual([r.own, r.open, r.x.top.task?.name], [false, ['仕事:見積もり'], '見積もり'], l); }
+  const both = await HOME_FIX('- 見積もりを送る [[見積もり]]\n- [ ] 11:00 会議\n', T1); assert.deepEqual(both.open.sort(), ['仕事:見積もり', '会議'].sort());
+  const kid = await HOME_FIX('- [[見積もり]]\n\t- [ ] 下書き\n', T1); assert.deepEqual(kid.open.sort(), ['下書き', '仕事:見積もり'].sort()); // 下の行も消えない
+  const many = Object.fromEntries(['い', 'ろ', 'は', '見積もり'].map((n, i) => [`03_タスク/${n}.md`, `---\n状態: これから\n予定日: ${D}\n期限: 2027-01-${16 + i}\n---\n`])); assert.deepEqual((await HOME_FIX('- [[見積もり]]\n', many)).open.sort(), ['仕事:い', '仕事:ろ', '仕事:は', '見積もり'].sort()); // 数の上限で仕事に出ないものは、行として出す
+  const done = await HOME_FIX('- [[見積もり]]\n', { '03_タスク/見積もり.md': `---\n状態: 完了\n完了日: ${D}\n---\n` }); assert.deepEqual([done.own, done.gone], [false, []]); // 今日終えたものは「完了」の欄に出ている
+});
+test('チェックのない行は、時刻で始まるものだけを予定と読む', () => {
+  assert.deepEqual(T('## Today\n- 4本目のショート3本：7:00、8:00、10:00（予約の記録）\n- [ ] 7:00 - 10:00 スタバ\n').map(r => r.text), ['スタバ']);
+  for (const x of ['- 会議 10:00 - 11:00', '- 電話 10:00', '- 会議 9:00 am']) assert.equal(T(`## Today\n${x}\n`).length, 0, x);
+  for (const x of ['- 9:00 会議', '- 9:00 - 10:00 会議', '- **9:00** 会議', '- ⏰ 9:00 会議', '- #Work 9:00 会議', '- [ ] 会議 10:00 - 11:00', '- [ ] 牛乳を買う']) assert.equal(T(`## Today\n${x}\n`).length, 1, x);
+});
+test('予定の見出しは、前から読める予定がある見出しを先に選ぶ。リンクだけの見出しは、その次', () => {
+  const link = body => (/\[\[a\]\]/.test(body) ? { path: 'a.md', done: false } : null), pick = t => c.pickHeading(t, ['Today', '今日の予定'], D, link);
+  assert.equal(pick('## 今日の予定\n- [ ] 9:00 会議\n## Today\n- [[a]]\n'), '今日の予定'); assert.equal(pick('## 今日の予定\n- [ ] \n## Today\n- [[a]]\n'), 'Today'); assert.equal(pick('## Today\n- [ ] \n## 今日の予定\n- [[a]]\n'), '今日の予定');
+});
+test('シートの囲みは、記号を出さず、題と中身を出す。重要度チェックなど、ほかの項目も同じ', () => {
+  const s = c.parseSheet('## ターゲット\n\n> [!NOTE] 2027年の数字目標\n> - 年間収益：100万円\n> \t- 細かいメモ\n\n### 仕事\n> [!tip]- 折りたたみ\n> - [x] 終えた\n>- 続けて書いた\n\n## 重要度チェック\n> [!question]+ なぜ\n> 家族のため\n## 具象イメージング\n> [!NOTE]\n> ![[a.png]]\n> 朝の机\n## リバースプランニング\n> - [[2027-Q1]]\n> \t- 短期目標\n');
+  assert.deepEqual(s.groups.map(g => [g.name, g.items.map(x => [x.text, x.done])]), [['', [['2027年の数字目標', false], ['年間収益：100万円', false]]], ['仕事', [['折りたたみ', false], ['終えた', true], ['続けて書いた', false]]]]);
+  assert.deepEqual(s.names, ['仕事']); // 題は見出しにしない
+  assert.deepEqual([s.重要度チェック.text, s.具象イメージング.text, s.具象イメージング.image], ['なぜ 家族のため', '朝の机', 'a.png']); assert.deepEqual(s.steps, [{ link: '2027-Q1', items: ['短期目標'] }]);
+  assert.equal(c.parseSheet('## ターゲット\n- 5 > 3 にする\n- [!] 急ぎ\n').groups[0].items[0].text, '5 > 3 にする'); // 引用でない行の記号は、そのまま
+  assert.equal(c.parseSheet('## ターゲット\n[!NOTE] 引用でない\n').groups[0].items[0].text, '[!NOTE] 引用でない');
+});
+test('ホームの画面でも、リンクの行は名前だけを出し、くわしい中身はいちばん上の枠の下に出す。完了のボタンは出さない', async () => {
+  class El { constructor(tag, o) { o = typeof o === 'string' ? { cls: o } : o || {}; Object.assign(this, { tag, text: o.text || '', type: o.type, kids: [] }); } add(t, o) { const e = new El(t, o); this.kids.push(e); return e; } createDiv(o) { return this.add('div', o); } createSpan(o) { return this.add('span', o); } createEl(t, o) { return this.add(t, o); } addClass() {} setText(t) { this.text = t; } all() { return [this, ...this.kids.flatMap(k => k.all())]; } }
+  const files = { 'Tasks/a.md': TNOTE('Not started'), 'Tasks/b.md': TNOTE('Not started') }, { v, x } = await HOME_FIX('- 注文する：Seagate 4TB [→Task](../../../Tasks/a.md)\n- 比べてみる：表を貼る [→Task](../../../Tasks/b.md)\n', files), h = Object.create(PolarisPlanner.Home.prototype), root = new El('div');
+  Object.assign(h, { plugin: v.p, app: v.p.app }); h.schedule(root, x, {}, null); const all = root.all(), texts = all.map(e => e.text).filter(Boolean);
+  assert.deepEqual(texts, ['時間なし', '注文する', 'Seagate 4TB', 'このあとの予定\u30001件', '時間なし', '比べてみる']); assert.equal(all.filter(e => e.tag === 'button' || e.tag === 'input').length, 0);
+});
+test('リンク先のタスクのノートが変わると、ホームを読み直す', async () => {
+  const on = {}, queued = [], no = () => {}, p = Object.assign(Object.create(PolarisPlanner.prototype), { savedSettings: async () => ({}), addSettingTab: no, addRibbonIcon: no, addCommand: no, weekNumbers: no, redrawCalendar: no, homeView: no, keepGone: no, watchLinks: no, registerEvent: no, registerInterval: no, registerMarkdownCodeBlockProcessor: no, queue: x => queued.push(x),
+    app: { workspace: { onLayoutReady: f => f(), on: no, getLeavesOfType: () => [] }, metadataCache: { on: (n, f) => { on[n] = f; } }, vault: { on: (n, f) => { on[n] = f; }, getFileByPath: () => null } } }), old = globalThis.window;
+  globalThis.window = { setInterval: no }; try { await p.onload(); } finally { globalThis.window = old; }
+  queued.length = 0; p.links = new Set(['Tasks/a.md']); on.changed({ path: 'Tasks/b.md', basename: 'b' }); assert.equal(queued.length, 0); on.changed({ path: 'Tasks/a.md', basename: 'a' }); assert.equal(queued.length, 1); on.delete({ path: 'Tasks/a.md', basename: 'a' }); assert.equal(queued.length, 2);
+});
+test('ノート全体を読む設定でも、「デイリータスクの選択」の行は2件にならない。見出しが空なら、次の見出しのリンクの行を読む', async () => {
+  const files = { 'Tasks/a.md': TNOTE('Not started') }, all = await HOME_FIX('- [ ] 9:00 会議\n## 実践設定シート\n### デイリータスクの選択\n- 出す [[a]]\n', files, { heading: '*' });
+  assert.equal(all.x.items.length, 2); assert.equal(all.x.items.filter(i => i.bare).length, 0);
+  const next = await HOME_FIX('- 出す [[a]]\n## Today\n- [ ] \n', files, { heading: 'Today' }); assert.deepEqual(next.open, ['出す a']);
+});
+test('見直し：同じタスクにふれる行がほかにあれば、リンクの行は足さない。同じタスクへのリンクの行が2つあっても1件', async () => {
+  const at = d => ({ '03_タスク/見積もり.md': `---\n状態: これから\n予定日: ${d}\n---\n` }), extra = '- 見積もりを送る [[見積もり]]\n';
+  for (const l of ['- [ ] [[見積もり]]\n', '- **14:00** [[見積もり]]\n', '1. [ ] 14:00 [[見積もり]]\n', '- [ ] 14:00 - 15:00 [[見積もり]]\n', '- [ ] 見積もりを作る [[見積もり]]\n', '- [ ] 朝の仕事\n\t- [ ] [[見積もり]]\n']) for (const d of [D, '2027-01-20']) {
+    const one = await HOME_FIX(l, at(d)), two = await HOME_FIX(l + extra, at(d)); assert.deepEqual(two.open, one.open, l + d); }
+  const far = await HOME_FIX(extra + extra, at('2027-01-20')); assert.equal(far.x.items.length, 1);
+  const out = await HOME_FIX('- [ ] 11:00 出す [→](../../../Tasks/a.md)\n- 出す：くわしく [→](../../../Tasks/a.md)\n', { 'Tasks/a.md': TNOTE('Not started') }); assert.equal(out.x.items.length, 1);
+  const next = await HOME_FIX('- 出す [[a]]\n### 明日\n- [ ] 続き [[a]]\n', { 'Tasks/a.md': TNOTE('Not started') }); assert.deepEqual([next.open, next.later], [['出す a'], ['続き a']]); // 明日の行は、今日の行を消さない
+});
+test('見直し：今日の分を終えた繰り返しのタスクは、まだの予定に出さない', async () => {
+  const fm = d => `---\n状態: これから\n予定日: ${D}\nrecurrence: DAILY\ncomplete_instances: ${d}\n---\n`, r = await HOME_FIX('- 薬を飲む [[薬]]\n', { '03_タスク/薬.md': fm(D) }); assert.deepEqual([r.own, r.open, r.gone], [false, [], []]);
+  const o = await HOME_FIX('- 薬を飲む [[薬]]\n', { 'Tasks/薬.md': fm(D) }); assert.deepEqual([o.open, o.gone], [[], ['薬を飲む 薬']]); assert.deepEqual((await HOME_FIX('- 薬を飲む [[薬]]\n', { 'Tasks/薬.md': fm('2027-01-14') })).open, ['薬を飲む 薬']);
+});
+test('見直し：字下げした引用は細かいメモのまま。短期目標も落とさない', () => {
+  const s = c.parseSheet('## ターゲット\n- 年間収益\n  > 去年は50万\n  > [!NOTE] メモ\n## リバースプランニング\n- [[2027-Q1]]\n\t- 目標1\n\t> メモ\n\t- 目標2\n');
+  assert.deepEqual(s.groups[0].items.map(x => x.text), ['年間収益']); assert.deepEqual(s.steps, [{ link: '2027-Q1', items: ['目標1', 'メモ', '目標2'] }]);
+  assert.deepEqual(c.parseSheet('## ターゲット\n > [!NOTE] 題\n > > [!tip] 中\n').groups[0].items.map(x => x.text), ['題', '[!tip] 中'].map(x => x.replace('[!tip] ', '')));
+});
+test('見直し：午前、午後、かっこの付いた時刻も、時刻で始まる行として読む', () => {
+  for (const x of ['- 午前9:00 会議', '- 午後2:00 会議', '- (9:00) 会議', '- （9:00）会議', '- [9:00] 会議', '- *9:00* 会議']) assert.equal(T(`## Today\n${x}\n`).length, 1, x);
+});
+// ホームを1枚描いて、画面の並びを返す。年の計画の中身は、ここでは見ない
+const DRAW_FIX = async (note, files, sheet) => {
+  class El { constructor(tag, o) { o = typeof o === 'string' ? { cls: o } : o || {}; Object.assign(this, { tag, text: o.text || '', kids: [] }); } add(t, o) { const e = new El(t, o); this.kids.push(e); return e; } createDiv(o) { return this.add('div', o); } createSpan(o) { return this.add('span', o); } createEl(t, o) { return this.add(t, o); } addClass() {} setText(t) { this.text = t; } empty() { this.kids = []; } all() { return [this, ...this.kids.flatMap(k => k.all())]; } }
+  const { v } = await HOME_FIX(`${note}## 実践設定シート\n### 障害コントラスト\n${sheet}\n`, files), h = Object.create(PolarisPlanner.Home.prototype), root = new El('div'), read = v.p.read();
+  Object.assign(v.p, { read: () => ({ ...read, plan: { 年: { 期間: '2027' } } }), converts: () => false, memos: () => [], offer: [], lostTasks: () => [] });
+  Object.assign(h, { plugin: v.p, app: v.p.app, containerEl: root, problems() {}, late() {}, year: r => r.createDiv({ text: '年の計画' }), relay() {}, leads() {}, week: r => r.createDiv({ text: '今週' }), finished() {}, projects() {} });
+  h.render(); return root.all().map(e => e.text).filter(t => /^(いま|つぎ|今日のデイリータスク.*|年の計画|今日の実践設定シート|ノートに書く|障害コントラスト|帰りが遅い|今週)$/.test(t));
+};
+test('今日の実践設定シートは、予定が上に出る日も、年の計画の下に出す。書いていない日は出さない', async () => {
+  const sheet = ['今日の実践設定シート', 'ノートに書く', '障害コントラスト', '帰りが遅い'], full = '- 帰りが遅い', A = { '03_タスク/A.md': `---\n状態: これから\n予定日: ${D}\n---\n` };
+  for (const l of ['- [ ] 11:00 - 12:00 夕食\n', '- [ ] [[A]]\n']) { // 予定が上に出る日
+    assert.deepEqual(await DRAW_FIX(l, A, full), ['つぎ', '年の計画', ...sheet, '今週'].filter(t => t !== 'つぎ' || /夕食/.test(l)), l);
+    assert.deepEqual((await DRAW_FIX(l, A, '- ')).filter(t => sheet.includes(t)), [], l); }
+  for (const l of ['- [ ] \n', '- [ ] 11:00 - 12:00 [[A]]\n']) { // 予定のない日と、どの予定にも時刻と仕事のリンクがある日は、0.1.1 と同じ並び。シートは1つだけ
+    assert.deepEqual(await DRAW_FIX(l, A, full), ['年の計画', '今日のデイリータスク\u30001件', ...sheet, '今週'], l);
+    assert.deepEqual(await DRAW_FIX(l, A, '- '), ['年の計画', '今日のデイリータスク\u30001件', '今週'], l); }
+});

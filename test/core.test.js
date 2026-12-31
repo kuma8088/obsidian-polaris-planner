@@ -1,7 +1,9 @@
 const test = require('node:test'), assert = require('node:assert'), Module = require('node:module');
 const load = Module._load, said = [];
 // 日付を書式にするところだけをまねる
-const fakeMoment = d => ({ format: f => { const x = String(d || '2027-01-15').slice(0, 10), q = PolarisPlanner.core.periods(x); return f.replace(/\[([^\]]*)\]|GGGG|YYYY|WW|MM|DD|Q|M|D|HH|mm/g, (m, raw) => raw ?? ({ GGGG: q.週.slice(0, 4), YYYY: q.年, WW: q.週.slice(-2), MM: x.slice(5, 7), DD: x.slice(8), Q: q.四半期.slice(-1), M: +x.slice(5, 7), D: +x.slice(8), HH: '00', mm: '00' })[m]); } });
+const shift = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10), sunday = d => shift(d, -new Date(d).getUTCDay());
+const localWeek = d => { const y = shift(sunday(d), 6).slice(0, 4); return [y, String((Date.parse(sunday(d)) - Date.parse(sunday(`${y}-01-01`))) / 6048e5 + 1).padStart(2, '0')]; }; // 週の始まりが日曜で、1月1日の入る週が第1週
+const fakeMoment = d => ({ startOf: () => fakeMoment(sunday(d)), add: (n, unit) => fakeMoment(shift(d, unit === 'w' ? n * 7 : n)), format: f => { const x = String(d || '2027-01-15').slice(0, 10), q = PolarisPlanner.core.periods(x); return f.replace(/\[([^\]]*)\]|GGGG|gggg|YYYY|WW|ww|MM|DD|Q|M|D|HH|mm/g, (m, raw) => raw ?? ({ gggg: localWeek(x)[0], ww: localWeek(x)[1], GGGG: q.週.slice(0, 4), YYYY: q.年, WW: q.週.slice(-2), MM: x.slice(5, 7), DD: x.slice(8), Q: q.四半期.slice(-1), M: +x.slice(5, 7), D: +x.slice(8), HH: '00', mm: '00' })[m]); } });
 Module._load = (id, ...a) => id === 'obsidian' ? { Plugin: class {}, PluginSettingTab: class {}, Modal: class {}, MarkdownRenderChild: class {}, Setting: class {}, Notice: class { constructor(t) { said.push(t); } }, moment: fakeMoment, normalizePath: p => p.replace(/\/+/g, '/').replace(/^\/|\/$/g, '') || '/', getLinkpath: p => p.split('#')[0],
   getFrontMatterInfo: t => { const m = t.match(/^---\n([\s\S]*?)\n---/); return { exists: !!m, frontmatter: m ? m[1] : '', contentStart: m ? m[0].length + 1 : 0 }; }, stringifyYaml: o => Object.entries(o).map(([k, y]) => `${k}: ${y}\n`).join(''), parseYaml: t => Object.fromEntries(t.split('\n').filter(Boolean).map(x => { const m = x.match(/^([^:]+):\s*(.*)$/); return [m[1], m[2]]; })) } : load(id, ...a);
 const PolarisPlanner = require(process.env.MAIN || '../src/main.js'), c = PolarisPlanner.core;
@@ -59,7 +61,7 @@ test('シートを見出しごとに読む', () => {
   const x = c.parseSheet(SHEET);
   assert.equal(x.ターゲット.text, '来店40人。予約の入口が動いている'); assert.equal(x.重要度チェック.text, '入口がないと、 来店は増えない');
   assert.deepEqual([x.具象イメージング.image, x.具象イメージング.text], ['朝.png', '40人目の知らせ']); assert.equal(x.デイリータスク.text, '');
-  assert.deepEqual(x.steps, [{ link: '2027-02 店', items: ['予約は累計20件'] }, { link: '2027-01 店', items: ['予約6件'] }, { link: '', items: ['1月15日：構成を書く'] }]);
+  assert.deepEqual(x.steps, [{ link: '2027-02 店', path: 'シート/2027-02 店', items: ['予約は累計20件'] }, { link: '2027-01 店', items: ['予約6件'] }, { link: '', items: ['1月15日：構成を書く'] }]);
   assert.equal(c.parseSheet('').ターゲット.text, ''); assert.equal(c.parseSheet('## ターゲット\n- \n').ターゲット.text, '');
 });
 test('期間は、年末年始の週をまたいでも合う', () => {
@@ -634,7 +636,7 @@ const OLD = (files, { daily, core } = {}) => {
     readBinary: async f => new TextEncoder().encode(data.get(f.path)).buffer, process: async (f, fn) => { const t = fn(data.get(f.path)); if (t !== data.get(f.path)) log.push(`書く ${f.path}`); data.set(f.path, t); return t; },
     remove: p => { const f = file(p); data.delete(p); on.delete?.(f); }, move: (a, b) => { data.set(b, data.get(a)); data.delete(a); on.rename?.(file(b), a); } };
   const workspace = { getLeavesOfType: () => [], getLeaf: () => ({ openFile: async f => log.push(`開く ${f.path}`) }), openLinkText: async link => log.push(`Obsidianへ ${link}`) };
-  const p = Object.assign(Object.create(PolarisPlanner.prototype), { _loaded: true, settings: { ...c.DEFAULTS, date: D }, sheets: new Map(), notes: new Map(), registerEvent: () => {}, register: fn => { p.undo = fn; },
+  const p = Object.assign(Object.create(PolarisPlanner.prototype), { _loaded: true, saved: {}, settings: { ...c.DEFAULTS, date: D }, sheets: new Map(), notes: new Map(), registerEvent: () => {}, register: fn => { p.undo = fn; },
     app: { vault, workspace, metadataCache: { getFileCache: () => ({}), getFirstLinkpathDest: n => vault.getMarkdownFiles().find(f => f.basename === n) || null }, plugins: { plugins: daily ? { 'periodic-notes': { settings: { daily } } } : {} }, internalPlugins: { getEnabledPluginById: () => (core ? { options: core } : null) }, loadLocalStorage: k => store[k], saveLocalStorage: (k, v) => { store[k] = v; } } });
   p.keepGone(); p.watchLinks();
   return { p, data, log, vault, workspace };
@@ -682,7 +684,7 @@ test('前からの人：デイリーノートの場所がちがえば、日を�
   for (const [opt, n] of [[{}, 7], [{ core: ours }, 7], [{ daily: { ...ours, enabled: true }, core: {} }, 7], [{ core: {} }, 0], [{ core: { folder: 'Daily' } }, 0], [{ daily: { folder: 'Daily', format: '', enabled: true }, core: ours }, 0], [{ daily: { folder: 'Daily', enabled: false } }, 7]]) {
     const v = OLD({ ...TPLS, [YEAR]: PLANNED }, opt); await v.p.grow(); await v.p.grow();
     assert.equal(days(v), n, JSON.stringify(opt)); assert.equal(v.data.has('01_計画/2027/03_週/2027-W02.md'), true); assert.equal(said.filter(x => /日のノートが .* になります/.test(x)).length, n ? 0 : 1);
-    if (!n) { await v.p.openDaily(); assert.equal(days(v), 0); }
+    if (!n) { await v.p.openDaily(); assert.equal(days(v), 1); assert.match(v.data.get(v.p.dailyPath()), /## 頭の中を書き出す/); assert.ok(!v.p.dailyPath().startsWith('01_計画/')); } // ホームから開いたときは、Obsidianの設定の場所に1枚だけ作る
   }
   const v = OLD({ ...TPLS, 'Daily/2027-01-15.md': '日記' }, { core: { folder: 'Daily' } }); await v.p.openDaily(); assert.deepEqual(v.log, ['開く Daily/2027-01-15.md']); // もうある今日のノートを開く
 });
@@ -695,8 +697,8 @@ test('まだない期間のリンクは、計画のノートの中から押し�
   const v = OLD({ ...TPLS, [YEAR]: PLANNED, '01_計画/2027/01_四半期/2027-Q1.md': '# メモ', '日記/a.md': '[[2027-05]]' }), M = '01_計画/2027/02_月/2027-05.md', open = v.workspace.openLinkText;
   for (const from of ['日記/a.md', '', undefined, '01_計画/2027/01_四半期/2027-Q1.md']) await open('2027-05', from); assert.equal(v.data.has(M), false);
   await open('メモ', YEAR); await open('2027-05#ターゲット', YEAR); assert.ok(v.data.get(M).includes('### 仕事')); assert.equal(v.log.at(-1), 'Obsidianへ 2027-05#ターゲット'); assert.equal(v.log.filter(x => x.startsWith('作る')).length, 1);
-  v.p.settings.autoMake = false; await open('2027-06', YEAR); assert.equal(v.data.has(M.replace('05', '06')), false);
-  v.p.settings.autoMake = true; v.p.app.internalPlugins.getEnabledPluginById = () => ({ options: { folder: 'Daily' } }); const n = v.log.length; await open('2027-01-20', YEAR); assert.equal(v.log.length, n); assert.match(said.at(-1), /2027-01-20/); // 作れないときは、空のノートも作らせない
+  v.p.settings.autoMake = false; await open('2027-06', YEAR); assert.equal(v.data.has(M.replace('05', '06')), true); // 「ノートを先に作る」がオフでも、押した1枚は作る
+  v.p.settings.autoMake = true; const create = v.vault.create, n = v.log.length; v.vault.create = async () => { throw Error('x'); }; await open('2027-Q3', YEAR); v.vault.create = create; assert.equal(v.log.length, n); assert.match(said.at(-1), /2027-Q3/); // 作れないときは、空のノートも作らせない
   v.p.app.internalPlugins.getEnabledPluginById = () => null; v.p._loaded = false; await open('2027-08', YEAR); assert.equal(v.data.has(M.replace('05', '08')), false); v.p._loaded = true; // 切ったあと
   v.p.undo(); await v.workspace.openLinkText('2027-07', YEAR); assert.equal(v.data.has(M.replace('05', '07')), false);
 });
@@ -805,20 +807,25 @@ test('BOMがあるノートでも、写す、文字だけの仕事の完了、�
 });
 
 /* ---- 0.1.1 ---- */
-test('日のノートの頭の週へのリンク：1年のノートがなければ空のノートを作らず知らせ、あればひな形から作る。人の日記には手を出さない', async () => {
+test('日のノートの頭の週へのリンク：「今日」のブロックがあって1年のノートがなければ、空のノートを作らず知らせ、あればひな形から作る。日のノートは場所と名前で見分け、ほかの場所の日記には手を出さない', async () => {
   const open = async (year, link, body = '[[2026-W52]]\n\n```polaris-planner\n今日\n```\n', from = '01_計画/2026/04_日/2026-12-26.md') => {
     const v = OLD({ ...TPLS, ...(year ? { [`01_計画/${year}/${year}.md`]: PLANNED } : {}), [from]: body }); await v.workspace.openLinkText(link, from); return v;
   };
   for (const [year, link] of [['2027', '2026-W52'], ['2027', '2026-W53'], ['', '2026-W52'], ['2027', '2026-12'], ['2027', '2026']]) {
-    const v = await open(year, link); assert.deepEqual(v.log, [], link); assert.equal(said.length, 1); assert.match(said[0], new RegExp(`「2026」がないので、「${link}」は作りませんでした`));
+    const v = await open(year, link); assert.deepEqual(v.log, [], link); assert.deepEqual(said, [`1年のノート「2026」がないので、「${link}」は作りませんでした。今日の仕事は、このノートにそのまま書けます`]);
   }
   const made = await open('2026', '2026-W52'); assert.deepEqual(made.log, ['作る 01_計画/2026/03_週/2026-W52.md', 'Obsidianへ 2026-W52']); assert.deepEqual(said, []);
   // CRLFのノートでも同じ
   assert.deepEqual((await open('2027', '2026-W52', '[[2026-W52]]\r\n\r\n```polaris-planner\r\n今日\r\n```\r\n')).log, []);
   // 日のノートが読めなければ、空のノートを作らせない
   const bad = OLD({ ...TPLS, [`01_計画/2027/2027.md`]: PLANNED, '01_計画/2026/04_日/2026-12-26.md': 'x' }), read = bad.vault.cachedRead; bad.vault.cachedRead = async f => { if (/2026/.test(f.path)) throw Error('読めない'); return read(f); }; await bad.workspace.openLinkText('2026-W52', '01_計画/2026/04_日/2026-12-26.md'); assert.deepEqual(bad.log, []);
-  // このプラグインの日のノートではないもの、日付へのリンク、ほかの場所の日記は、これまでどおりObsidianに任せる
-  for (const [link, ...rest] of [['2026-W52', '[[2026-W52]]\n'], ['2026-W52', '```polaris-planner\n実践設定\n```\n'], ['2026-12-27'], ['2026-W52', undefined, 'Daily/2026-12-26.md'], ['2026-W52', undefined, '01_計画/メモ.md'], ['2026-W52', undefined, '01_計画/自分の日記/2026-12-26.md'], ['買い物']]) assert.deepEqual((await open('2027', link, ...rest)).log, [`Obsidianへ ${link}`], String([link, ...rest]));
+  // コードブロックがなければ、1年のノートがないときはObsidianに任せる。あれば同じに作る。「ノートを先に作る」がオフの人も、前の版と同じにObsidianに任せる
+  const off = OLD({ ...TPLS, '01_計画/2026/04_日/2026-12-26.md': '```polaris-planner\n今日\n```\n' }); off.p.settings.autoMake = false; off.p.saved = { autoMake: false }; await off.workspace.openLinkText('2026-W52', '01_計画/2026/04_日/2026-12-26.md'); assert.deepEqual(off.log, ['Obsidianへ 2026-W52']); assert.deepEqual(said, []);
+  // 日付へのリンクは、その日のノートを作る
+  for (const body of ['[[2026-W52]]\n', '```polaris-planner\n実践設定\n```\n']) { assert.deepEqual((await open('2027', '2026-W52', body)).log, ['Obsidianへ 2026-W52']); assert.deepEqual((await open('2026', '2026-W52', body)).log, made.log); }
+  assert.deepEqual((await open('2027', '2026-12-27')).log, ['作る 01_計画/2026/04_日/2026-12-27.md', 'Obsidianへ 2026-12-27']);
+  // ほかの場所の日記は、これまでどおりObsidianに任せる
+  for (const [link, ...rest] of [['2026-W52', undefined, 'Daily/2026-12-26.md'], ['2026-W52', undefined, '01_計画/メモ.md'], ['2026-W52', undefined, '01_計画/自分の日記/2026-12-26.md'], ['買い物']]) assert.deepEqual((await open('2027', link, ...rest)).log, [`Obsidianへ ${link}`], String([link, ...rest]));
 });
 test('ホームから移る先は、初めから元の表示で開く。ホームを編集で見ているときと、ほかのノートからは、これまでどおり', async () => {
   const { p, vault } = OLD({ 'ホーム.md': '', [MEMO]: 'x' }), f = vault.getFileByPath(MEMO), leaf = { openFile: (file, state) => [file.path, state] }; p.modes = new WeakMap();
@@ -1045,4 +1052,654 @@ test('今日の実践設定シートは、予定が上に出る日も、年の�
   for (const l of ['- [ ] \n', '- [ ] 11:00 - 12:00 [[A]]\n']) { // 予定のない日と、どの予定にも時刻と仕事のリンクがある日は、0.1.1 と同じ並び。シートは1つだけ
     assert.deepEqual(await DRAW_FIX(l, A, full), ['年の計画', '今日のデイリータスク\u30001件', ...sheet, '今週'], l);
     assert.deepEqual(await DRAW_FIX(l, A, '- '), ['年の計画', '今日のデイリータスク\u30001件', '今週'], l); }
+});
+
+/* ---- 0.2.0 仕事1：自分の形のノートから目標を読む。型は、前から書いている人の4枚の写し ---- */
+const Q1 = 'Q. どうしても集中力が続かない作業の中から、自分にとって最も重要なものを選んで書き込んでください。', Q2 = 'Q. 上記の目標を達成しなければならない理由のうち、最も大事なものを一つだけ選んで書き込んでください。';
+const Q3 = 'Q. 1で選んだ目標を、より具体的に、頭の中で映像を浮かべやすい内容に変えてください。', Q4 = 'Q. 1で選んだ目標を「達成した未来」から現在に遡る形で、いくつかの短期目標を決めてください。';
+const REFS = '#### References\n[[40_Content/Contents-workflow]]\n[[general-prompt-template]]\n[[edgeshift-user-gaps]]\n[[40_Content/Contents-workflow]]\n[[Online-Course-Kanban]]';
+const OWN = {
+  年: `- #### ターゲット\n\t- ${Q1}\n\t- \n- #### 重要度チェック\n\t- ${Q2}\n\t- \n- #### 具像イメージング\n\t- ${Q3}\n\t- \n- #### リバースプランニング\n    -   ${Q4}\n    - `,
+  四半期: `## ターゲット\n${Q1}\n- \n\n## 重要度チェック\n${Q2}\n- \n\n## 具像イメージング\n${Q3}\n- \n\n## リバースプランニング\n${Q4}\n- `,
+  月: `## ターゲット\n${Q1}\n- \n\n## 重要度チェック\n${Q2}\n- \n\n## 具像イメージング\n${Q3}\n- \n\n## リバースプランニング\n${Q4}\n\n${REFS}`,
+  週: `## ターゲット\n- \n\n## 重要度チェック\n${Q2}\n- \n\n## 具像イメージング\n${Q3}\n- \n\n## リバースプランニング\n${Q4}\n\n\n${REFS}`,
+};
+const goalsOf = x => x.groups.map(g => [g.name, g.items.map(i => i.text)]);
+test('自分の型：箇条書きの中の見出しでも、目標が1つだけ読める', () => {
+  const x = c.parseSheet(OWN.年.replace('\t- \n', '\t- 登録1万人\n')); assert.deepEqual(goalsOf(x), [['', ['登録1万人']]]); assert.deepEqual(x.missing, []);
+  assert.deepEqual([x.重要度チェック.text, x.具象イメージング.text, x.steps, x.names], ['', '', [], []]);
+  const steps = c.parseSheet(OWN.年.replace(/ {4}- $/, '    - [[2027-Q2]]\n        - 5千人\n    - [[2027-Q1]]：3千人\n- #### メモ\n    - 関係ない')); assert.deepEqual(steps.steps, [{ link: '2027-Q2', items: ['5千人'] }, { link: '2027-Q1', items: ['3千人'] }]);
+  assert.deepEqual(goalsOf(c.parseSheet('- #### ターゲット\n\t- a\n- ##### 仕事\n\t- b\n- #### メモ\n\t- c\n')), [['', ['a']], ['仕事', ['b']]]);
+  assert.deepEqual(goalsOf(c.parseSheet('## ターゲット\n- ### 飾りの行\n- a\n')), [['', ['### 飾りの行', 'a']]]); // ふつうの見出しの下の行は、これまでどおり
+});
+test('自分の型：「Q.」の問いの文は、目標にも短期目標にも数えない。「Q&A を書く」は目標', () => {
+  for (const k of ['四半期', '月', '週']) { const x = c.parseSheet(OWN[k]); assert.deepEqual([goalsOf(x), x.steps, x.missing, x.重要度チェック.text, x.ターゲット.lines], [[], [], [], '', []], k); }
+  const x = c.parseSheet(OWN.月.replace('\n- \n', '\n- Q&A を書く\n- Q．どれにする？\n- 動画4本\n')); assert.deepEqual(goalsOf(x), [['', ['Q&A を書く', '動画4本']]]); assert.deepEqual(x.ターゲット.lines, ['Q&A を書く', '動画4本']);
+  assert.deepEqual(goalsOf(c.parseSheet('## ターゲット\n- Q. 何をする？\n\t- a\n\t- b\n')), [['', ['a', 'b']]]);
+});
+test('自分の型：参考の小見出しと、その下のリンクは短期目標にしない。期間のリンクは、見出しに書いたものも読む', () => {
+  const steps = body => c.parseSheet(`## リバースプランニング\n${body}`).steps;
+  for (const k of ['月', '週']) assert.deepEqual(c.parseSheet(OWN[k]).steps, [], k);
+  assert.deepEqual(steps(`### [[2027-W01]]\n- a\n- [[2027-W02]]\n\t- b\n${REFS}\n- [[資料]]\n\t- 中身\n`), [{ link: '2027-W01', items: ['a'] }, { link: '2027-W02', items: ['b'] }]);
+  assert.deepEqual(steps('### 前半\n- [[2027-02]]\n\t- a\n### 後半\n- [[2027-03]]\n\t- b\n- 1月15日：構成を書く\n'), [{ link: '2027-02', items: ['a'] }, { link: '2027-03', items: ['b'] }, { link: '', items: ['1月15日：構成を書く'] }]);
+  assert.deepEqual(steps('- [[2027-01-15|1月15日]]：書く\n'), [{ link: '2027-01-15', items: ['書く'] }]);
+});
+test('自分の型：「ターゲット」の代わりに、選んだ見出しから目標を読む', () => {
+  const t = '## 振り返り\n- x\n## 🎯 Goals\n- a\n### 仕事\n- b\n## Notes\n- c\n', x = c.parseSheet(t, { heading: '🎯 Goals' });
+  assert.deepEqual(goalsOf(x), [['', ['a']], ['仕事', ['b']]]); assert.equal(x.ターゲット.text, 'a b'); assert.ok(!x.missing.includes('ターゲット')); assert.ok(c.parseSheet(t).missing.includes('ターゲット'));
+  assert.deepEqual(goalsOf(c.parseSheet('- #### Goals\n\t- a\n- #### Notes\n\t- b\n', { heading: 'Goals' })), [['', ['a']]]);
+  assert.deepEqual(goalsOf(c.parseSheet('## ターゲット\n- 前の\n## Goals\n- a\n', { heading: 'Goals' })), [['', ['a']]]); // 代わりに読むので、両方は読まない
+});
+test('年のシートがなくても、あるシートを返す。1枚もなければ null。見出しのない昔のノートだけなら null', () => {
+  const m = S('2027-01', '2027-01', 'a'), w = S('2027-W02', '2027-W02', 'b'), old = n => ({ 期間: n, name: n, data: c.parseSheet('日記') });
+  const p = c.plan([m, w], D); assert.deepEqual([p.年, p.四半期, p.月, p.週], [null, null, m, w]); assert.deepEqual(c.plan([old('2027'), m], D).年, null); assert.equal(c.plan([old('2027'), m], D).月, m);
+  assert.equal(c.plan([], D), null); assert.equal(c.plan([old('2027'), old('2027-01'), old('2027-W02')], D), null); assert.equal(c.plan([S('2026-12', 'x', 'a')], D), null);
+  assert.deepEqual(c.chain(p, '').length, 0);
+});
+test('自分の型に写す：見出しを増やさず、問いの文の下に、その深さで1行だけ足す', () => {
+  const add = (t, goals, o = {}) => c.addGoals(t, goals, { heads: false, ...o }), g = (text, group = '') => ({ group, text });
+  for (const k of ['年', '四半期', '月', '週']) { const t = add(OWN[k], [g('a', '仕事')]); assert.equal(t.split('\n').length, OWN[k].split('\n').length, k); assert.deepEqual(goalsOf(c.parseSheet(t)), [['', ['a']]], k); }
+  assert.equal(add(OWN.年, [g('a')]), OWN.年.replace('\t- \n', '\t- [ ] a\n')); assert.equal(add(OWN.月, [g('a')]), OWN.月.replace('\n- \n', '\n- [ ] a\n'));
+  assert.equal(add('- #### ターゲット\n\t- Q. 何？\n\t- 前から\n\t\t- 細かい\n- #### 重要度チェック\n\t- x\n', [g('a'), g('b')]), '- #### ターゲット\n\t- Q. 何？\n\t- 前から\n\t\t- 細かい\n\t- [ ] a\n\t- [ ] b\n- #### 重要度チェック\n\t- x\n');
+  assert.equal(c.addGoals('- #### ターゲット\n\t- 前から\n', [g('a', '仕事')]), '- #### ターゲット\n\t- 前から\n\t- [ ] a\n'); // 箇条書きの見出しなら、heads を渡さなくても見出しを足さない
+  assert.equal(add('- ## ターゲット\n\t- 前から\n- ### 重要度チェック\n\t- x\n', [g('a')]), '- ## ターゲット\n\t- 前から\n\t- [ ] a\n- ### 重要度チェック\n\t- x\n');
+  assert.equal(add('## ターゲット\n- 前から\n- #### 重要度チェック\n\t- x\n', [g('a')]), '## ターゲット\n- 前から\n- [ ] a\n- #### 重要度チェック\n\t- x\n');
+  assert.equal(add('- #### ターゲット\n- #### 重要度チェック\n', [g('a')]), '- #### ターゲット\n\t- [ ] a\n- #### 重要度チェック\n');
+  assert.equal(add('## Goals\nQ. 何？\n- 前から\n\n## Notes\n', [g('a', '仕事')], { heading: 'Goals' }), '## Goals\nQ. 何？\n- 前から\n- [ ] a\n\n## Notes\n');
+  assert.equal(add('## ターゲット\n- 前から\n\n### 仕事\n- b\n', [g('a', '仕事'), g('c', '勉強')]), '## ターゲット\n- 前から\n- [ ] c\n\n### 仕事\n- b\n- [ ] a\n');
+  assert.equal(add('## メモ\n- x\n', [g('a')]), '## メモ\n- x\n'); assert.equal(add(OWN.年.replace(/\n/g, '\r\n'), [g('a')]), add(OWN.年, [g('a')]).replace(/\n/g, '\r\n'));
+});
+test('自動で書く処理は、箇条書きの見出しのノートに、見出しもリンクも足さない', () => {
+  assert.equal(c.fillSteps(OWN.年, '2027'), OWN.年); assert.equal(c.inherit(OWN.年, ['仕事']), OWN.年); assert.equal(c.addHeads(OWN.年, ['仕事']), OWN.年); assert.equal(c.noTargets(OWN.年), false);
+  const empty = '- #### ターゲット\n\t- \n- #### リバースプランニング\n\t- \n'; assert.equal(c.fillSteps(empty, '2027'), empty); assert.equal(c.noTargets(empty), false);
+});
+test('年のシートがなくても、ホームは落ちずに、あるシートの目標を出す', () => {
+  const v = OLD({ '02_プロジェクト/p.md': 'x' }), m = S('2027-01', '2027-01', 'a'); v.p.rows = []; v.p.app.metadataCache.getFileCache = () => ({ frontmatter: { 状態: '進行中', カテゴリー: '仕事' } });
+  v.p.sheetList = () => [m]; const r = v.p.read(); assert.equal(r.plan.月, m); assert.equal(Object.values(r.projects)[0].lost, false);
+  const out = [], h = Object.create(PolarisPlanner.Home.prototype), root = { empty() {}, createEl() {}, createDiv: () => root };
+  Object.assign(h, { plugin: Object.assign(v.p, { converts: () => false, offer: [], read: () => r }), app: v.p.app, containerEl: root, go() {}, problems() {}, late() {}, slots: () => ({ own: false, items: [] }), practice() {}, week() {}, finished() {}, projects() {}, memos() {}, today() {} });
+  for (const k of ['year', 'relay', 'none', 'nextYear']) h[k] = () => out.push(k); h.render(); assert.deepEqual(out, ['none', 'relay']);
+});
+
+/* ---- 0.2.0 仕事2：形ごとの場所、型、作り方 ---- */
+const MY = { all: { daily: { folder: '日記', format: 'YYYY/MM/YYYY-MM-DD', template: '型/日', enabled: true }, weekly: { folder: '日記/週', format: '', template: '型/週', enabled: true }, monthly: { folder: '日記/月', format: 'YYYY年M月', template: '', enabled: true }, quarterly: { folder: '日記', format: '', template: '型/期', enabled: true }, yearly: { folder: '', format: '', template: '', enabled: true } } };
+const FORM = (files, { pn, core, set = {} } = {}) => { const v = OLD(files, { core }); if (pn) v.p.app.plugins.plugins['periodic-notes'] = { settings: pn }; Object.assign(v.p.settings, set); return v; };
+const ALL = form => Object.fromEntries(c.KINDS.map(k => [k, form])), OFFS = { autoMake: false, autoCopy: false }, BLOCK = '```polaris-planner\nシート\n```\n', madeIn = v => v.log.filter(x => x.startsWith('作る')).map(x => x.slice(3));
+test('期間の種類を、名前から見分ける', () => {
+  assert.deepEqual(['2027', '2027-Q1', '2027-01', '2027-W02', '2027-01-15', '2027-13', '2027年', '', 'メモ', '2027-02-30'].map(c.kindOf), ['年', '四半期', '月', '週', '日', '', '', '', '', '']); assert.deepEqual(c.KINDS, ['年', '四半期', '月', '週', '日']);
+});
+test('このプラグインの形の目印を見分ける', () => {
+  for (const x of ['```polaris-planner\n今日\n```', '```polaris-planner\r\n今日\r\n```', '# a\n### デイリータスクの選択\n- [ ] ', '## **デイリータスク選択**']) assert.equal(c.isPlannerNote(x, '日'), true, x);
+  for (const x of ['', '今日', '## 今日の予定\n- ', '```\n### デイリータスクの選択\n```', BLOCK, '- デイリータスクの選択']) assert.equal(c.isPlannerNote(x, '日'), false, x);
+  for (const k of ['年', '四半期', '月', '週']) { assert.equal(c.isPlannerNote(BLOCK, k), true); assert.equal(c.isPlannerNote(OWN[k], k), false); assert.equal(c.isPlannerNote('```polaris-planner\n今日\n```', k), false); }
+});
+test('初めの形：目印があればこのプラグインの形、ノートか型があれば自分の形、どちらもなければこのプラグインの形', () => {
+  const f = (o, k = '月') => c.firstForm(o, k);
+  assert.equal(f({ template: BLOCK, latest: '本文', count: 3, hasTemplate: true }), 'planner'); assert.equal(f({ template: '## a', latest: BLOCK, count: 1, hasTemplate: true }), 'planner');
+  assert.equal(f({ template: '## a', latest: null, count: 0, hasTemplate: true }), 'own'); assert.equal(f({ template: null, latest: '', count: 1, hasTemplate: false }), 'own'); assert.equal(f({ template: null, latest: null, count: 0, hasTemplate: true }), 'own'); // 型のファイルが読めないとき
+  assert.equal(f({ template: null, latest: null, count: 0, hasTemplate: false }), 'planner'); assert.equal(f(undefined), 'planner');
+});
+test('初めて入れた人かを見分ける。印があれば、印のとおり', () => {
+  const n = c.isNewcomer; assert.equal(n(null, {}), true); assert.equal(n(null, { homeBlock: true }), false); assert.equal(n(null, { sheetBlock: true }), false); assert.equal(n({ count: 3 }, {}), false); assert.equal(n({}, {}), false);
+  assert.equal(n({ setup: 'new' }, { homeBlock: true, sheetBlock: true }), true); for (const setup of ['chosen', 'closed', 'kept']) assert.equal(n({ setup }, {}), false, setup); assert.equal(n({ setup: '' }, {}), false);
+});
+test('初めの設定：初めての人は枠だけオン。前からの人は、今の動きを引き継ぎ、枠はオフ', () => {
+  const found = { 年: { count: 1, latest: BLOCK }, 四半期: {}, 月: { count: 2, latest: 'x' }, 週: { hasTemplate: true, template: 'x' }, 日: { count: 1, latest: '' } }, forms = { 年: 'planner', 四半期: 'planner', 月: 'own', 週: 'own', 日: 'own' };
+  assert.deepEqual(c.firstSettings({ saved: null, newcomer: true, found, practiceUsed: true }), { forms, autoMake: false, autoCopy: false, frame: true, practiceSheet: false, showProjects: false, showMemos: false });
+  assert.deepEqual(c.firstSettings({ saved: null, newcomer: false, found, practiceUsed: true }), { forms, autoMake: true, autoCopy: true, frame: false, practiceSheet: true, showProjects: true, showMemos: true });
+  const s = c.firstSettings({ saved: { autoMake: false, autoCopy: true }, newcomer: false, found, practiceUsed: false }); assert.deepEqual([s.autoMake, s.autoCopy, s.practiceSheet], [false, true, false]);
+  assert.deepEqual([c.DEFAULTS.autoMake, c.DEFAULTS.autoCopy, c.DEFAULTS.setup, c.DEFAULTS.forms, c.DEFAULTS.frame, c.DEFAULTS.practiceSheet, c.DEFAULTS.showProjects, c.DEFAULTS.showMemos, c.DEFAULTS.told], [true, true, '', null, true, false, false, false, false]);
+});
+test('自分の場所：Periodic Notesのその期間が有効ならそれ。日だけは標準のデイリーノートも見て、型が空なら標準の型', () => {
+  const core = { folder: 'Daily', format: 'YYYY-MM-DD', template: '型/標準' }, at = (pn, k = '日') => FORM({}, { pn, core }).p.ownPlace(k);
+  assert.deepEqual(at(MY.all), { folder: '日記', format: 'YYYY/MM/YYYY-MM-DD', template: '型/日' }); assert.deepEqual(at({ daily: { ...MY.all.daily, template: ' ' } }).template, '型/標準'); assert.deepEqual(at({ daily: { ...MY.all.daily, enabled: false } }), core); assert.deepEqual(at(undefined), core);
+  assert.deepEqual(at(MY.all, '週'), { folder: '日記/週', format: 'gggg-[W]ww', template: '型/週' }); assert.equal(at({ weekly: { ...MY.all.weekly, enabled: false } }, '週'), null); assert.equal(at(undefined, '月'), null); assert.equal(FORM({}).p.ownPlace('日'), null);
+});
+test('場所から期間を引く表：日付の入ったフォルダーと、週の初めの書式 gggg-[W]ww で、期間を取り違えない', () => {
+  const { p } = FORM({}, { pn: MY.all, set: { forms: ALL('own') } }), day = p.periodPaths('日'), week = p.periodPaths('週');
+  assert.equal(day.get('日記/2027/01/2027-01-05.md'), '2027-01-05'); assert.equal(day.size, 365 * 2 + 366); assert.equal(p.periodPaths('月').get('日記/月/2027年1月.md'), '2027-01'); assert.equal(p.periodPaths('年').get('2027.md'), '2027');
+  // 2027年の1月11日〜16日は、日曜始まりの数え方では第3週
+  assert.equal(week.get('日記/週/2027-W03.md'), '2027-W02'); assert.equal(week.get('日記/週/2027-W01.md'), '2026-W53'); for (const [path, name] of week) assert.equal(path, `日記/週/${localWeek(c.monday(name)).join('-W')}.md`);
+  // 週の書式に月や日が入っていれば、その人の週の始まりの日で作る。GGGG-[W]WW は月曜のまま
+  const w = format => { const x = FORM({}, { pn: { weekly: { folder: '', format, enabled: true } }, set: { forms: ALL('own') } }).p; return new Map([...x.periodPaths('週')].map(([a, b]) => [b, a])); };
+  assert.equal(w('YYYY/MM/gggg-[W]ww').get('2027-W05'), '2027/01/2027-W06.md'); assert.equal(w('YYYY-MM-DD').get('2027-W02'), '2027-01-10.md'); assert.equal(w('GGGG/MM/GGGG-[W]WW').get('2027-W05'), '2027/02/2027-W05.md');
+});
+test('違う期間が同じ場所になる書式は、読めないものとする。作ろうとしたら止め、読まない', async () => {
+  const pn = { monthly: { folder: 'M', format: 'MM', enabled: true }, daily: { folder: 'D', format: 'YYYY-MM', enabled: true } }, v = FORM({ 'M/01.md': '## ターゲット\n- a\n' }, { pn, set: { forms: ALL('own') } });
+  assert.equal(v.p.periodPaths('月').size, 0); assert.equal(v.p.periodPaths('日').size, 0); await v.p.loadSheets(); assert.deepEqual(v.p.sheetList(), []); assert.equal(await v.p.makeSheet('2027-02'), false); assert.match(said.at(-1), /月のノートの書式「MM」からは、期間が読めません/);
+  await v.p.openDaily(); assert.match(said.at(-1), /期間が読めません/); assert.deepEqual(v.log, []);
+});
+test('保存した形を使う。なければ、その場で決めた値を使い、保存はしない。設定の場所が変わったら決め直す', async () => {
+  const v = FORM({ '日記/月/2026年12月.md': '本文', '日記/2027-Q1.md': BLOCK, '型/週.md': '## 週' }, { pn: MY.all }), forms = () => c.KINDS.map(k => v.p.formOf(k)).join();
+  assert.equal(forms(), 'planner,planner,planner,planner,planner'); await v.p.loadSheets(); assert.equal(forms(), 'planner,planner,own,own,own'); assert.equal(v.p.settings.forms, null); // 日は、型が決めてある
+  v.p.settings.forms = { 週: 'off' }; assert.equal(forms(), 'planner,planner,own,off,own');
+  v.p.app.plugins.plugins = {}; await v.p.loadSheets(); assert.equal(v.p.formOf('月'), 'planner');
+  // ノートの一覧を読み終えるまでは決めない。読めないノートがあれば、次のときに決める
+  const w = FORM({ '日記/月/2026年12月.md': '本文' }, { pn: MY.all }); w.workspace.layoutReady = false; await w.p.decide(); assert.equal(w.p.decided, undefined); w.workspace.layoutReady = true;
+  const read = w.vault.cachedRead, error = console.error; console.error = () => {}; try { w.vault.cachedRead = async () => { throw Error('x'); }; await w.p.decide(); assert.equal(w.p.formOf('月'), 'planner'); w.vault.cachedRead = read; await w.p.decide(); assert.equal(w.p.formOf('月'), 'own'); } finally { console.error = error; }
+});
+test('自分の形の期間は、その場所にあるノートだけを、期間の名前にして読む。使わない期間は読まない', async () => {
+  const files = { '日記/週/2027-W03.md': '## 目標\n- 動画1本\n', '日記/月/2027年1月.md': '## ターゲット\n- a\n', '日記/2027-Q1.md': '## ターゲット\n- q\n', '2027.md': '## ターゲット\n- y\n', '01_計画/2027-W02.md': '## ターゲット\n- 場所の外\n', '日記/月/メモ.md': 'x' };
+  const v = FORM(files, { pn: MY.all, set: { forms: { ...ALL('own'), 四半期: 'off' }, goalHeadings: { 週: '目標' } } }); v.p.rows = []; await v.p.loadSheets();
+  assert.deepEqual(v.p.sheetList().map(x => [x.file.path, x.期間, x.own]).sort(), [['2027.md', '2027', true], ['日記/月/2027年1月.md', '2027-01', true], ['日記/週/2027-W03.md', '2027-W02', true]]);
+  const plan = v.p.read().plan; assert.deepEqual([plan.年.name, plan.四半期, plan.月.name, plan.週.data.groups[0].items[0].text], ['2027', null, '2027年1月', '動画1本']);
+  v.p.settings.goalHeadings = {}; await v.p.loadSheets(); assert.equal(v.p.read().plan.週.data.groups.length, 0); // 見出しを変えたら、読み直す
+  assert.deepEqual(c.problems(v.p.sheetList(), D), []); // 見出しを足すようには言わない
+});
+test('どのノートがどの期間かを、場所と名前で見分ける', async () => {
+  const v = FORM({ '日記/2027/01/2027-01-05.md': '', '日記/週/2027-W03.md': '' }, { pn: MY.all, set: { forms: { ...ALL('own'), 年: 'off' } } }), at = p => { const x = v.p.periodAt(p); return x && `${x.kind} ${x.name}`; };
+  assert.deepEqual(['日記/2027/01/2027-01-05.md', '日記/2027/01/2027-01-06.md', '日記/週/2027-W03.md', '日記/月/2027年1月.md', '2027.md', 'ほか/2027-01-05.md', 'ホーム.md', '日記/2027-Q1.md'].map(at), ['日 2027-01-05', '日 2027-01-06', '週 2027-W02', '月 2027-01', null, null, null, '四半期 2027-Q1']);
+  assert.equal(v.p.cares('日記/週/2027-W03.md'), true); assert.equal(v.p.cares('日記/週/x.md'), false);
+  const o = FORM({ [DAY_OF(D)]: '' }); assert.deepEqual([o.p.periodAt(DAY_OF(D)).kind, o.p.periodAt('01_計画/2027/2027-W02.md').name, o.p.periodAt('01_計画/メモ.md')], ['日', '2027-W02', null]); o.p.settings.forms = { 日: 'off' }; assert.equal(o.p.periodAt(DAY_OF(D)), null);
+});
+test('自分の型の人：自分の場所に自分の型で作り、何も足さない。週の曜日と名前も、その人の数え方', async () => {
+  const v = FORM({ ...TPLS, '型/週.md': '# {{title}} {{date}}\n{{sunday:MM/DD}} {{monday:MM/DD}} {{saturday:MM/DD}} {{date+1w:gggg-[W]ww}}\n## リバースプランニング\n- \n', '型/日.md': '{{date:YYYY-MM-DD}} {{title}}\n[[{{yesterday}}]] [[{{tomorrow}}]]\n## ターゲット\n- \n', '型/期.md': '## ターゲット\n- [ ] \n\n## リバースプランニング\n- \n' }, { pn: MY.all, set: { forms: ALL('own') } });
+  await v.p.openDaily(); assert.equal(await v.p.makeSheet('2027-W02'), true); assert.equal(await v.p.makeSheet('2027-Q1'), true); assert.equal(await v.p.makeSheet('2027-01'), true);
+  assert.deepEqual(madeIn(v), ['日記/2027/01/2027-01-15.md', '日記/週/2027-W03.md', '日記/2027-Q1.md', '日記/月/2027年1月.md']);
+  assert.equal(v.data.get('日記/2027/01/2027-01-15.md'), '2027-01-15 2027-01-15\n[[2027-01-14]] [[2027-01-16]]\n## ターゲット\n- \n'); assert.equal(v.data.get('日記/週/2027-W03.md'), '# 2027-W03 2027-W03\n01/10 01/11 01/16 2027-W04\n## リバースプランニング\n- \n');
+  assert.equal(v.data.get('日記/2027-Q1.md'), '## ターゲット\n- [ ] \n\n## リバースプランニング\n- \n'); assert.equal(v.data.get('日記/月/2027年1月.md'), ''); // 型が空なら白紙
+  const n = madeIn(v).length; await v.p.makeSheet('2027-W02'); await v.p.openDaily(); assert.equal(madeIn(v).length, n); assert.equal(v.log.at(-1), '開く 日記/2027/01/2027-01-15.md'); // もうあれば、それを開く
+});
+test('白紙の人：日のノートは、これからも白紙。Obsidianの設定の場所に作る', async () => {
+  const v = FORM({ ...TPLS, 'Daily/2027-01-14.md': '書いた' }, { core: { folder: 'Daily' } }); await v.p.openDaily(); assert.deepEqual(madeIn(v), ['Daily/2027-01-15.md']); assert.equal(v.data.get('Daily/2027-01-15.md'), '');
+  // Obsidianの「今日のデイリーノート」で同じものができるなら、そちらに任せる。Periodic Notesの型だけが空なら任せず、標準の型で作る
+  const run = async pn => { const x = FORM({ '型/標準.md': '## 自分' }, { pn, core: { folder: 'Daily', template: '型/標準' } }), ran = []; x.p.app.commands = { commands: { 'daily-notes': {}, 'periodic-notes:open-daily-note': {} }, executeCommandById: id => ran.push(id) }; await x.p.openDaily(); return [ran, madeIn(x).map(p => [p, x.data.get(p)])]; };
+  assert.deepEqual(await run(), [['daily-notes'], []]); assert.deepEqual(await run({ daily: { folder: 'Daily', format: '', template: '', enabled: true } }), [[], [['Daily/2027-01-15.md', '## 自分']]]);
+});
+test('このプラグインの形を選んでも、Obsidianの設定に自分の型があれば、その型で作る。なければ配った型', async () => {
+  const pn = { monthly: { folder: '01_計画', format: 'YYYY/[02_月]/YYYY-MM', template: '型/月', enabled: true } }, core = { folder: '01_計画', format: 'YYYY/[04_日]/YYYY-MM-DD', template: '型/日' };
+  const v = FORM({ '型/月.md': '## 自分の月\n', '型/日.md': '## 自分の日\n' }, { pn, core, set: { ...OFFS, forms: ALL('planner') } }); await v.p.makeSheet('2027-01'); await v.p.makeSheet('2027-W02'); await v.p.openDaily();
+  assert.equal(v.data.get('01_計画/2027/02_月/2027-01.md'), '## 自分の月\n'); assert.match(v.data.get('01_計画/2027/03_週/2027-W02.md'), /シート/); assert.equal(v.data.get(DAY_OF(D)), '## 自分の日\n');
+  const mine = FORM({ '型/日.md': '## 自分の日\n', [DAY_OF('2027-01-14')]: '' }, { set: { dailyTemplate: '型/日' } }); await mine.p.openDaily(); assert.equal(mine.p.formOf('日'), 'own'); assert.equal(mine.data.get(DAY_OF(D)), '## 自分の日\n'); // このプラグインの設定で決めてあった型
+});
+test('このプラグインの形の期間のノートには、「ノートを先に作る」がオフでも、下の期間へのリンクが入る', async () => {
+  const v = FORM(TPLS, { set: { ...OFFS, forms: ALL('planner') } }); await v.p.makeSheet('2027'); await v.p.makeSheet('2027-01'); assert.deepEqual(madeIn(v), [YEAR, '01_計画/2027/02_月/2027-01.md']); assert.match(v.data.get('01_計画/2027/02_月/2027-01.md'), /- \[\[2027-W04\]\]（1\/25〜1\/31）\n\t- 仕事：/);
+  // 下の期間が自分の書式なら、リンクもその名前にする。2027-W02 の週は、その人の 2027-W03
+  const w = FORM(TPLS, { pn: { weekly: MY.all.weekly, quarterly: { folder: 'Q', format: 'YYYY年[第]Q[期]', enabled: true } }, set: { ...OFFS, forms: { ...ALL('planner'), 週: 'own', 四半期: 'own' } } }); await w.p.makeSheet('2027-01');
+  const t = w.data.get('01_計画/2027/02_月/2027-01.md'); assert.match(t, /^\[\[2027年第1期\]\] \[\[2027\]\]\n/); assert.match(t, /- \[\[2027-W03\]\]（1\/11〜1\/17）/);
+  w.data.set('01_計画/2027/02_月/2027-01.md', t.replace('- [[2027-W03]]（1/11〜1/17）\n\t- 仕事：', '- [[2027-W03]]（1/11〜1/17）\n\t- 仕事：動画1本')); w.data.set('日記/週/2027-W03.md', '## ターゲット\n- \n'); await w.p.loadSheets();
+  const list = w.p.sheetList(); assert.deepEqual(c.above(list.find(x => x.期間 === '2027-W02'), list).lacks, ['動画1本']);
+});
+test('上のシートのリンクが期間の名前でも、自分の書式の名前でも、同じ期間につながる。似た名前の別の週には、つながない', () => {
+  const up = sheetOf('2027-01', EMPTY('- [[2027-W03]]\n\t- 目標3\n')), w = (name, 期間) => ({ ...sheetOf(name, ''), 期間 });
+  assert.deepEqual(c.above(w('第3週', '2027-W03'), [up]).lacks, ['目標3']); const list = [up, w('2027-W03', '2027-W02'), w('2027-W04', '2027-W03')]; assert.deepEqual(c.above(list[1], list).lacks, ['目標3']); assert.equal(c.above(list[2], list), null);
+  assert.equal(c.dayLine(sheetOf('w', EMPTY('- [[1月15日のノート]]：書く\n')), D, '1月15日のノート'), '書く');
+});
+test('ノートを先に作る処理は、自分の形と使わない期間のノートを作らず、書き込まない', async () => {
+  const Q = '01_計画/2027/01_四半期/2027-Q1.md', M = '01_計画/2027/02_月/2027-01.md', own = '```\n```\n' + EMPTY('- \n');
+  const v = FORM({ ...TPLS, [YEAR]: PLANNED, [Q]: BLOCK + EMPTY('- [[2027-01]]\n\t- 仕事：b\n'), [M]: BLOCK + own }, { set: { forms: { 年: 'planner', 四半期: 'planner', 月: 'own', 週: 'off', 日: 'planner' } } }); for (const x of ['', '2027-01', '2027']) await v.p.grow(x);
+  assert.equal(v.data.get(M), BLOCK + own); assert.equal(madeIn(v).some(x => /02_月|03_週/.test(x)), false); assert.equal(madeIn(v).filter(x => /Q[2-4]/.test(x)).length, 3); assert.equal(madeIn(v).filter(x => /04_日/.test(x)).length, 7);
+  // 年が自分の形なら、自動では何もしない。年を使わない人は、残りの期間を作る
+  const y = FORM({ ...TPLS, [YEAR]: PLANNED }, { set: { forms: { ...ALL('planner'), 年: 'own' } } }); await y.p.grow(); assert.deepEqual(y.log, []);
+  const off = FORM(TPLS, { set: { forms: { ...ALL('planner'), 年: 'off' } } }); await off.p.grow(); assert.ok(off.data.has(M)); assert.equal(off.data.has(YEAR), false); assert.equal(madeIn(off).some(x => /2028/.test(x)), false);
+});
+test('まだない期間のリンク：「ノートを先に作る」がオフでも、選んだ形と場所で1枚作る。使わない期間と、場所の外の日記には手を出さない', async () => {
+  const day = '日記/2027/01/2027-01-15.md', v = FORM({ ...TPLS, [day]: '日記', '型/週.md': '## 自分の週\n', '型/日.md': '## 日', 'ほか/2027-01-15.md': 'x', '日記/月/2027年1月.md': 'x' }, { pn: MY.all, set: { ...OFFS, forms: { ...ALL('own'), 四半期: 'off' } } }), open = async (link, from) => { v.log.length = 0; await v.workspace.openLinkText(link, from); return v.log.join('|'); };
+  assert.equal(await open('2027-W03', day), '作る 日記/週/2027-W03.md|Obsidianへ 2027-W03'); assert.equal(v.data.get('日記/週/2027-W03.md'), '## 自分の週\n');
+  assert.equal(await open('2027年2月', '日記/月/2027年1月.md'), '作る 日記/月/2027年2月.md|Obsidianへ 2027年2月'); assert.equal(await open('2027-03', day), '作る 日記/月/2027年3月.md|開く 日記/月/2027年3月.md'); // 名前がちがうときは、作ったノートを開く
+  assert.equal(await open('2027-03', day), '開く 日記/月/2027年3月.md'); assert.equal(await open('日記/週/2027-W05', day), '作る 日記/週/2027-W05.md|Obsidianへ 日記/週/2027-W05'); assert.equal(await open('2027-01-16', day), '作る 日記/2027/01/2027-01-16.md|Obsidianへ 2027-01-16');
+  assert.equal(await open('2027-Q1', day), 'Obsidianへ 2027-Q1'); assert.equal(await open('2027-W06', 'ほか/2027-01-15.md'), 'Obsidianへ 2027-W06'); assert.equal(await open('2027-W06', 'メモ.md'), 'Obsidianへ 2027-W06');
+});
+test('自分の形のノートに写す：見出しを増やさない。選んだ見出しの下にも入る', async () => {
+  const W = '日記/週/2027-W03.md', M = '日記/月/2027年1月.md', v = FORM({ [W]: '## 目標\nQ. 何？\n- \n\n## ほか\n', [M]: OWN.月 }, { pn: MY.all, set: { forms: ALL('own'), goalHeadings: { 週: '目標' } } }), goals = [{ group: '仕事', text: 'a' }];
+  await v.p.loadSheets(); await v.p.copyGoals(v.vault.getFileByPath(W), goals); await v.p.copyGoals(v.vault.getFileByPath(W), goals); assert.equal(v.data.get(W), '## 目標\nQ. 何？\n- [ ] a\n\n## ほか\n');
+  await v.p.copyGoals(v.vault.getFileByPath(M), goals); assert.equal(v.data.get(M), OWN.月.replace('\n- \n', '\n- [ ] a\n'));
+});
+test('使わない期間は、ホームの案内にも出さない。自分の形の年のノートに、欄を足すようには言わない', async () => {
+  const none = async (files, forms, date = D) => { const v = FORM(files, { set: { forms, date } }), out = []; await v.p.loadSheets(); const h = Object.create(PolarisPlanner.Home.prototype); h.plugin = v.p; h.goal = (r, names) => out.push(names.join()); h.none(null, date); return out; };
+  assert.deepEqual(await none({}, ALL('planner')), ['2027']); assert.deepEqual(await none({}, { ...ALL('planner'), 年: 'off' }), []); assert.deepEqual(await none({}, ALL('own')), ['2027']); assert.deepEqual(await none({ [YEAR]: '家計' }, ALL('own')), []);
+  const y = { ...S('2027-W02', '2027-W02', 'x') }; y.data.block = true; assert.equal(c.problems([y], D).length, 1); assert.equal(c.problems([y], D, { year: false }).length, 0);
+  const h = Object.create(PolarisPlanner.Home.prototype), v = FORM({}, { set: { forms: { ...ALL('planner'), 月: 'off' } } }), seen = [], el = () => ({ createDiv: el, createSpan: el }); Object.assign(h, { plugin: v.p, missing: (r, key) => seen.push(key) }); h.relay(el(), { 四半期: null, 月: null, 週: null }, D); assert.deepEqual(seen, ['四半期', '週']);
+});
+test('0.1.2 のままの設定の人：ノートに目印があれば、形も、先に作るノートも、リンクも変わらない', async () => {
+  const day = DAY_OF('2027-01-14'), v = FORM({ ...TPLS, [YEAR]: PLANNED, [day]: '```polaris-planner\n今日\n```\n' }); await v.p.grow(); await v.p.grow('2027');
+  assert.equal(c.KINDS.map(k => v.p.formOf(k)).join(), 'planner,planner,planner,planner,planner'); assert.deepEqual([/01_四半期/, /02_月/, /03_週/, /04_日/].map(r => madeIn(v).filter(x => r.test(x)).length), [4, 3, 4, 6]);
+  v.p.saved = { count: 3 }; const x = await v.p.firstChoices(await v.p.newcomer()); assert.deepEqual([x.autoMake, x.showProjects, x.practiceSheet, x.forms.年], [true, true, false, 'planner']);
+});
+test('初めの値の材料：枚数、型の場所、初めての人か、実践設定シートを使っているか', async () => {
+  const v = FORM({ '日記/2027/01/2027-01-05.md': 'a', '日記/2027/01/2027-01-14.md': '### 障害フィックス\n- x', '型/日.md': '## 日' }, { pn: MY.all }), f = await v.p.found(); assert.deepEqual([f.日.count, f.日.latest, f.日.template, f.日.templatePath, f.日.latestFile.path], [2, '### 障害フィックス\n- x', '## 日', '型/日', '日記/2027/01/2027-01-14.md']); assert.deepEqual([f.月.count, f.月.hasTemplate, f.週.hasTemplate, f.週.template], [0, false, true, null]);
+  await v.p.decide(); assert.equal(await v.p.practiceUsed(), true); v.data.set('日記/2027/01/2027-01-14.md', ''); assert.equal(await v.p.practiceUsed(), false); v.data.set('日記/2027/01/2027-01-05.md', '### 障害フィックス'); assert.equal(await v.p.practiceUsed(), false); // 8日より前は見ない
+  v.p.saved = null; assert.equal(await v.p.newcomer(), true); v.data.set('家.md', '```polaris-planner\n```\n'); assert.equal(await v.p.newcomer(), false); v.data.set('家.md', '```polaris-planner\nプロジェクト\n```\n'); assert.equal(await v.p.newcomer(), true); v.data.set('家.md', BLOCK); assert.equal(await v.p.newcomer(), false); v.p.settings.setup = 'new'; assert.equal(await v.p.newcomer(), true); v.p.settings.setup = 'closed'; assert.equal(await v.p.newcomer(), false);
+  assert.deepEqual(v.log, []);
+});
+test('新しく配る日の型に、実践設定シートの欄とコードブロックがない。3か所とも同じ', () => {
+  const t = TPL('デイリーノート'); assert.doesNotMatch(t, /```|実践|デイリータスク|障害/); assert.match(t, /## 今日の予定\n\n- \[ \] \n/); assert.equal(c.TEMPLATES['08_テンプレート/デイリーノート.md'], t);
+  const vault = path.join(__dirname, '../../vault/Vault/08_テンプレート/デイリーノート.md'); if (fs.existsSync(vault)) assert.equal(fs.readFileSync(vault, 'utf8'), t); // 配るときは、プラグインとVaultが別の置き場になる
+  for (const k of ['年間', '四半期', '月間', '週間']) assert.match(TPL(k), /```polaris-planner\nシート\n```/);
+});
+test('同じ名前が2つある書式、自分で決めた日の場所、期間の名前とまぎらわしい別のノートで、取り違えない', async () => {
+  const d = FORM({}, { pn: { daily: { folder: '日記', format: 'YYYY/MM/DD', enabled: true } }, set: { forms: ALL('own') } }).p; assert.equal(d.periodAt('日記/2027/01/05.md').name, '2027-01-05'); assert.equal(d.periodOf('05'), ''); assert.equal(d.periodOf('日記/2027/01/05'), '2027-01-05'); assert.equal(d.linkName('2027-01-05'), '日記/2027/01/05');
+  const mine = FORM({}, { core: { folder: 'Daily' }, set: { dailyFolder: '別', forms: ALL('own') } }).p; assert.equal(mine.periodPaths('日').get('別/2027/04_日/2027-01-05.md'), '2027-01-05'); assert.equal(mine.dailyPath('2027-01-05'), '別/2027/04_日/2027-01-05.md');
+  const w = FORM({ '01_計画/2027-W02.md': '別の週' }, { pn: { weekly: { ...MY.all.weekly, template: '' } }, set: { forms: ALL('own') } }); await w.p.makeSheet('2027-W02'); assert.deepEqual(w.log, ['作る 日記/週/2027-W03.md', '開く 日記/週/2027-W03.md']);
+  const off = FORM({ [YEAR]: PLANNED, '01_計画/2027/02_月/2027-01.md': PLANNED }, { set: { forms: { ...ALL('planner'), 月: 'off' } } }); await off.p.loadSheets(); assert.deepEqual(off.p.sheetList().map(x => x.期間), ['2027']);
+  const y = FORM({ [YEAR]: '家計' }, { set: { forms: ALL('own') } }); await y.p.loadSheets(); assert.equal(y.p.usedYear('2027'), ''); y.p.settings.forms = ALL('planner'); assert.equal(y.p.usedYear('2027'), 'here');
+});
+// 期間のノートの頭に出す、上と下の案内を描く
+const SHEET_FIX = async (v, at) => {
+  class El { constructor(tag, o) { o = typeof o === 'string' ? { cls: o } : o || {}; Object.assign(this, { tag, text: o.text || '', cls: o.cls || '', kids: [] }); } add(t, o) { const e = new El(t, o); this.kids.push(e); return e; } createDiv(o) { return this.add('div', o); } createSpan(o) { return this.add('span', o); } createEl(t, o) { return this.add(t, o); } addClass() {} empty() { this.kids = []; } all() { return [this, ...this.kids.flatMap(k => k.all())]; } }
+  await v.p.loadSheets(); const block = v.p.app, Sheet = PolarisPlanner.Sheet, h = Object.create(Sheet.prototype), root = new El('div'), list = v.p.sheetList(); v.p.sheetList = () => list; // 同じノートは、同じものとして比べる
+  Object.assign(h, { plugin: v.p, app: block, containerEl: root, file: list.find(x => x.file.path === at).file }); h.render(); return root.all().map(e => e.text).filter(Boolean);
+};
+test('期間のノートの案内：使わない期間を出さず、自分の形のノートからも下の期間を作れる。本文に自分の書式のリンクがあれば、上の期間を出さない', async () => {
+  const M = '日記/月/2027年1月.md', files = { [M]: '[[2027]]\n## ターゲット\n- a\n' }, own = { ...ALL('own'), 四半期: 'off' }, v = FORM(files, { pn: MY.all, set: { forms: own } });
+  assert.deepEqual(await SHEET_FIX(v, M), ['1月', '上の期間', '2027年', '下の期間', ...['2027-W01', '2027-W02', '2027-W03', '2027-W04'].map(x => `${c.nick(x)}を作る`)]);
+  const w = '日記/週/2027-W03.md', x = FORM({ [w]: 'x' }, { pn: MY.all, set: { forms: { ...own, 年: 'off', 日: 'off' } } }); x.p.app.metadataCache.getFileCache = () => ({ links: [{ link: '2027年1月' }] }); assert.deepEqual(await SHEET_FIX(x, w), ['W02（1/11〜1/17）']);
+});
+test('自分の形のノートに写す先の見出しがなければ、「写す」を出さない', async () => {
+  const up = '- [[2027-W02]]\n\t- 目標\n', M = '01_計画/2027/02_月/2027-01.md', W = '01_計画/2027/03_週/2027-W02.md', run = async text => (await SHEET_FIX(FORM({ [M]: BLOCK + EMPTY(up), [W]: text }, { set: { forms: { ...ALL('planner'), 週: 'own' } } }), W)).includes('写す');
+  assert.equal(await run('## ターゲット\n- \n'), true); assert.equal(await run('## 別の見出し\n- \n'), false);
+});
+test('ホーム：日を使わない人には「今日のノート」を出さない。自分の場所の日のノートができたら描き直す', () => {
+  const see = forms => { const v = FORM({}, { set: { forms } }), out = [], h = Object.create(PolarisPlanner.Home.prototype), root = { empty() {}, createEl() {}, createDiv: () => root }, no = () => {}; v.p.rows = [];
+    Object.assign(h, { plugin: Object.assign(v.p, { converts: () => false, offer: [] }), app: v.p.app, containerEl: root, go: (r, text) => out.push(text), problems: no, late: no, slots: () => ({ own: false, items: [] }), none: no, practice: no, week: no, finished: no, projects: no, memos: no, today: no }); h.render(); return out; };
+  assert.deepEqual(see(ALL('planner')), ['今日のノート']); assert.deepEqual(see({ ...ALL('planner'), 日: 'off' }), []);
+  const v = FORM({}, { pn: MY.all, set: { forms: ALL('own') } }), on = {}, h = Object.create(PolarisPlanner.Home.prototype), no = () => {}, old = globalThis.window; let drawn = 0; v.p.app.metadataCache.on = no; v.vault.on = (n, f) => { on[n] = f; }; v.workspace.on = no;
+  globalThis.window = { clearTimeout: no, setTimeout: () => { drawn++; }, setInterval: no }; try { Object.assign(h, { plugin: v.p, app: v.p.app, containerEl: { addClass: no }, registerDomEvent: no, registerEvent: no, registerInterval: no, draw: no }); h.onload(); on.create({ path: '日記/2027/01/2027-01-12.md' }); on.create({ path: 'ほか/2027-01-12.md' }); } finally { globalThis.window = old; } assert.equal(drawn, 1);
+});
+test('このプラグインの形の目印：配る日の型の見出しが3つともあれば、このプラグインの形。2つだけなら自分の形', () => {
+  const t = TPL('デイリーノート'); assert.equal(c.isPlannerNote(t, '日'), true); assert.equal(c.isPlannerNote(t.replace(/\n/g, '\r\n'), '日'), true);
+  for (const h of ['頭の中を書き出す', '今日の記録', '夜のひとこと']) assert.equal(c.isPlannerNote(t.replace(`## ${h}`, '## 別の見出し'), '日'), false, h);
+  assert.equal(c.isPlannerNote('頭の中を書き出す\n今日の記録\n夜のひとこと', '日'), false); assert.equal(c.isPlannerNote(t, '週'), false);
+});
+test('配る Vault の設定なら、初めての人の全部の期間が、このプラグインの形になる', async () => {
+  const at = path.join(__dirname, '../../vault/Vault'); if (!fs.existsSync(at)) return; // 配るときは、プラグインとVaultが別の置き場になる
+  const json = f => JSON.parse(fs.readFileSync(path.join(at, '.obsidian', f), 'utf8')), tpls = Object.fromEntries(Object.keys(TPLS).map(f => [f, fs.readFileSync(path.join(at, f), 'utf8')])), v = FORM(tpls, { pn: json('plugins/periodic-notes/data.json'), core: json('daily-notes.json') });
+  assert.ok(json('plugins/periodic-notes/data.json').daily.enabled); await v.p.decide(); assert.deepEqual(c.KINDS.map(k => v.p.formOf(k)), Array(5).fill('planner'));
+  const only = FORM(tpls, { core: json('daily-notes.json') }); await only.p.decide(); assert.equal(only.p.formOf('日'), 'planner');
+});
+test('自分の形の期間でも、前の版が期間のフォルダーから読んでいたノートは読み続ける。同じ期間のノートが自分の場所にもあれば、そちらを使う', async () => {
+  const W = '01_計画/2027/03_週/2027-W02.md', files = { [W]: '## ターゲット\n- 前からの目標\n', '01_計画/2027/03_週/2027-W04.md': '会議のメモ' }, opt = { pn: { weekly: MY.all.weekly }, set: { forms: ALL('own') } }, seen = v => v.p.sheetList().map(x => [x.file.path, x.期間, x.own, x.data.ターゲット.text]);
+  const v = FORM(files, opt); v.p.rows = []; await v.p.loadSheets(); assert.deepEqual(seen(v), [[W, '2027-W02', true, '前からの目標']]); assert.equal(v.p.read().plan.週.data.ターゲット.text, '前からの目標');
+  assert.deepEqual(v.p.periodAt(W), { kind: '週', name: '2027-W02' }); assert.equal(v.p.periodAt('01_計画/2027/03_週/2027-W04.md'), null); await v.p.grow('2027-W02'); assert.deepEqual(v.log, []);
+  const both = FORM({ ...files, '日記/週/2027-W03.md': '## ターゲット\n- 今の目標\n' }, opt); await both.p.loadSheets(); assert.deepEqual(seen(both), [['日記/週/2027-W03.md', '2027-W02', true, '今の目標']]); assert.equal(both.p.periodAt(W), null); // 自分の書式 gggg-[W]ww では、同じ週の名前が W03 になる
+  const off = FORM(files, { ...opt, set: { forms: { ...ALL('own'), 週: 'off' } } }); await off.p.loadSheets(); assert.deepEqual(seen(off), []);
+});
+test('目標の枠：どのノートに何を出すか', () => {
+  const year = S('2027', '2027', '- 売上'), week = S('2027-W02', '2027-W02', '- ', '- [[2027-01-15]]：構成を書く'), at = (kind, name) => ({ kind, name }), w = (a, text, list = [year]) => c.frameWord(a, text, list);
+  assert.equal(w(at('日', D), '# 日記'), '今日'); assert.equal(w(at('月', '2027-01'), '# 月'), 'シート'); assert.equal(w(null, ''), '');
+  for (const x of ['```polaris-planner\n今日\n```', '文\n\n~~~ polaris-planner\n今日\n~~~', '> [!NOTE] 題\n> ```polaris-planner\n> 今日\n> ```', '```polaris-planner\r\n今日\r\n```']) { assert.equal(w(at('日', D), x), '', x); assert.equal(w(at('週', '2027-W02'), x), 'シート'); }
+  assert.equal(w(at('週', '2027-W02'), BLOCK), ''); assert.equal(w(at('日', D), BLOCK), '今日'); assert.equal(w(at('日', D), '```polaris-planner\n実践設定\n```'), '今日');
+  const none = [S('2027', '2027', '- '), S('2027-W02', '2027-W02', '- ')]; assert.equal(w(at('日', D), '', none), ''); assert.equal(w(at('週', '2027-W02'), '', none), ''); assert.equal(w(at('日', D), '', []), '');
+  assert.equal(w(at('日', D), '', [week]), '今日'); assert.equal(w(at('日', '2027-01-14'), '', [week]), ''); // その日の短期目標だけでも出す。ほかの日には出さない
+  assert.equal(w(at('日', '2025-06-10'), ''), ''); assert.equal(w(at('週', '2025-W10'), ''), ''); assert.equal(w(at('月', '2027-05'), '', [week]), 'シート'); // 目標のない年の、昔のノートには出さない
+});
+test('「今日」の画面は、ほかの書式の日のノートでも、その日の目標を出す', () => {
+  const v = FORM({}, { pn: { daily: { folder: '日記', format: 'YYYY年M月D日', enabled: true } }, set: { forms: ALL('own') } }), own = path => { const x = Object.create(PolarisPlanner.Compass.prototype); Object.assign(x, { plugin: v.p, path }); return x.own; };
+  assert.equal(own('日記/2027年1月14日.md'), '2027-01-14'); assert.equal(own('ほか/2027-01-13.md'), '2027-01-13'); assert.equal(own('メモ.md'), ''); assert.equal(own('日記/2027年1月.md'), '');
+});
+
+/* ---- 0.2.0 仕事4：案内、設定、オン・オフ、実践設定シート、上げた人 ---- */
+// 保存と、開いた案内を記録する。saved が null なら、設定をまだ保存していない人
+const FIRST = (files, { saved = null, ...o } = {}) => { const v = FORM(files, o); v.p.saved = saved; if (saved) Object.assign(v.p.settings, saved); v.saves = []; v.tours = 0; v.p.queue = () => {}; v.p.saveData = async x => { v.saves.push(structuredClone(x)); }; v.p.tour = async () => { v.tours++; }; return v; };
+const HOME_BLOCK = '```polaris-planner\n```\n', NEW_FEATURES = { autoMake: false, autoCopy: false, frame: true, practiceSheet: false, showProjects: false, showMemos: false }, OLD_FEATURES = { autoMake: true, autoCopy: true, frame: false, practiceSheet: false, showProjects: true, showMemos: true };
+const values = p => Object.fromEntries(Object.keys(NEW_FEATURES).map(k => [k, p.value(k)]));
+test('初めての人：決めるまで、どの入口からも期間のノートを作らず、書かない。ボタンなら案内を出す', async () => {
+  const v = FIRST({ ...TPLS, 'Daily/2027-01-14.md': 'x' }, { core: { folder: 'Daily' } }), was = JSON.stringify([...v.data]);
+  for (const x of ['', '2027', '2027-W02']) await v.p.grow(x); assert.equal(v.tours, 0);
+  await v.p.openDaily(); assert.equal(v.tours, 1); assert.equal(await v.p.makeSheet('2027'), false); assert.equal(v.tours, 2); assert.equal(await v.p.addPlan('2027'), false); assert.equal(v.tours, 3); await v.p.openPractice(); assert.equal(v.tours, 4);
+  await v.workspace.openLinkText('2027-W02', 'Daily/2027-01-14.md'); assert.deepEqual(v.log, ['Obsidianへ 2027-W02']); assert.equal(v.tours, 4); // リンクはObsidianに任せる
+  assert.equal(JSON.stringify([...v.data]), was); assert.deepEqual(v.saves, []);
+  await v.p.decide(); assert.deepEqual(values(v.p), NEW_FEATURES);
+});
+test('配る Vault の印がある人は、初めての人として扱う。機能の初めの値は、保存してある設定に書いてなければオフ', async () => {
+  const v = FIRST({ 'ホーム.md': HOME_BLOCK, [YEAR]: PLANNED }, { saved: { setup: 'new', count: 3 } }); v.p.settings = v.p.filledIn(v.p.saved); assert.equal(await v.p.undecided(), true); assert.deepEqual(values(v.p), NEW_FEATURES);
+  v.p.settings.autoMake = true; for (const x of ['', '2027']) await v.p.grow(x); assert.deepEqual(v.log, []); assert.equal(v.p.filledIn({ setup: 'new', autoMake: true }).autoMake, true); assert.equal(v.p.filledIn({ count: 3 }).autoMake, true);
+});
+test('人がホームを開いたとき：初めての人には案内、前からの人は今の値を1回だけ保存する。日のノートを開いたときは、案内は出さない', async () => {
+  const a = FIRST({}); await a.p.greet(false); assert.equal(a.tours, 0); await a.p.greet(true); assert.equal(a.tours, 1); assert.deepEqual(a.saves, []);
+  for (const home of [true, false]) { const b = FIRST({ [YEAR]: PLANNED }, { saved: { count: 3 } }); await b.p.greet(home); await b.p.greet(home); assert.equal(b.tours, 0); assert.equal(b.saves.length, 1); const s = b.saves[0]; assert.equal(s.setup, 'kept'); assert.equal(s.count, 3); assert.equal(s.forms.年, 'planner'); assert.deepEqual(values(b.p), { ...OLD_FEATURES, practiceSheet: true }); }
+  for (const setup of ['chosen', 'closed', 'kept']) { const x = FIRST({}, { saved: { setup } }); await x.p.greet(true); assert.equal(x.tours, 0); assert.deepEqual(x.saves, []); }
+  // 設定のファイルがなくても、ホームか「シート」のブロックがあれば前からの人。先に作る設定は、前の版の初めの値のまま。保存は、設定を変えるかノートを作るまでしない
+  const c1 = FIRST({ 'ホーム.md': HOME_BLOCK }); await c1.p.greet(true); assert.deepEqual(c1.saves, []); await c1.p.saveSettings(); assert.deepEqual([c1.tours, c1.saves[0].setup, c1.saves[0].autoMake], [0, 'kept', true]);
+  const c2 = FIRST({ [YEAR]: PLANNED }, { saved: { autoMake: false } }); await c2.p.greet(true); assert.deepEqual([c2.saves[0].autoMake, c2.saves[0].autoCopy], [false, true]);
+});
+test('保存する前から、前からの人にはプロジェクトとメモを出し、実践設定シートを使っていればオンにする', async () => {
+  const v = FIRST({ [YEAR]: PLANNED, [DAY_OF('2027-01-14')]: '### 障害フィックス\n- x' }, { saved: { count: 3 } }); await v.p.loadSheets(); assert.deepEqual(values(v.p), { ...OLD_FEATURES, practiceSheet: true }); assert.deepEqual(v.saves, []);
+  const early = FIRST({ [YEAR]: PLANNED }, { saved: { count: 3 } }); early.workspace.layoutReady = false; await early.p.loadSheets(); await early.p.saveSettings(); assert.equal(early.p.settings.setup, ''); // ノートの一覧を読み終える前には決めない
+});
+test('案内の前に設定を変えた人：初めての人は印を付けて保存し、案内は出たまま。前からの人は、今の値と一緒に保存する', async () => {
+  const v = FIRST({}); await v.p.change('myName', '僕'); assert.deepEqual([v.saves.length, v.saves[0].setup, v.saves[0].myName, v.saves[0].forms, v.saves[0].autoMake], [1, 'new', '僕', null, false]); assert.equal(await v.p.undecided(), true);
+  await v.p.change('autoMake', true); assert.equal(v.saves.at(-1).autoMake, true); await v.p.setForm('週', 'off'); assert.deepEqual(v.saves.at(-1).forms, { 週: 'off' }); assert.equal((await v.p.choices()).forms.週, 'off'); assert.equal((await v.p.choices()).forms.日, 'planner'); await v.p.greet(true); assert.equal(v.tours, 1);
+  const o = FIRST({ [YEAR]: PLANNED }, { saved: { count: 3 } }); await o.p.change('showMemos', false); assert.deepEqual([o.saves[0].setup, o.saves[0].showMemos, o.saves[0].showProjects], ['kept', false, true]);
+  const h = FIRST({}); await h.p.useHeading('Today'); assert.deepEqual([h.saves[0].setup, h.saves[0].heading], ['new', 'Today']);
+  assert.deepEqual(c.DEFAULTS.goalHeadings, {}); await o.p.setGoalHeading('週', 'Goals'); assert.deepEqual(o.saves.at(-1).goalHeadings, { 週: 'Goals' }); assert.deepEqual(c.DEFAULTS.goalHeadings, {});
+  await o.p.change('sheetFolder', '  '); assert.equal(o.saves.at(-1).sheetFolder, '01_計画'); // 空にしたら、初めの値に戻す
+});
+const TOUR = async (v, manual = false) => { const t = Object.create(PolarisPlanner.Tour.prototype), start = await v.p.choices(); Object.assign(t, { plugin: v.p, manual, contentEl: { empty() {} }, close() { return this.onClose(); } }); t.begin(start); return t; };
+test('案内：始めるを押すと答えを1回で保存する。閉じると、途中で選んだものを捨てて初めの値を保存し、1回知らせる', async () => {
+  const run = async (manual, act, saved = null) => { const v = FIRST({ [`日記/2027/01/2027-01-14.md`]: 'x' }, { pn: MY.all, saved }), was = JSON.stringify([...v.data]), t = await TOUR(v, manual); await act(t, v); assert.equal(JSON.stringify([...v.data]), was); assert.deepEqual(v.log, []); return v; };
+  const pick = t => { t.v.forms.日 = 'planner'; t.v.showMemos = true; };
+  const a = await run(false, async t => { pick(t); await t.finish(); }); assert.equal(a.saves.length, 1); assert.deepEqual([a.saves[0].setup, a.saves[0].forms.日, a.saves[0].showMemos], ['chosen', 'planner', true]); assert.equal(said.length, 0); assert.equal(await a.p.undecided(), false);
+  const b = await run(false, async t => { pick(t); await t.close(); }); assert.equal(b.saves.length, 1); assert.deepEqual([b.saves[0].setup, b.saves[0].forms.日, b.saves[0].forms.年, b.saves[0].showMemos, b.saves[0].autoMake], ['closed', 'own', 'planner', false, false]); assert.deepEqual(said, ['設定の Polaris Planner でいつでも選べます']);
+  const s = await run(false, async t => t.finish()); assert.equal(s.saves[0].setup, 'chosen'); assert.deepEqual(s.saves[0].forms, b.saves[0].forms); assert.equal(said.length, 1); // 何も変えずに進んだ人にも知らせる
+  // 設定から開いた人が途中で閉じたら、何も変えない。外から設定が届いて閉じるときも、保存しない
+  const kept = { setup: 'chosen', forms: ALL('own') }, m = await run(true, async t => { pick(t); await t.close(); }, kept); assert.deepEqual(m.saves, []); assert.equal(m.p.settings.forms.日, 'own'); assert.equal(said.length, 0);
+  const l = await run(false, async t => { pick(t); t.leave(); await 0; }); assert.deepEqual(l.saves, []); assert.equal(said.length, 0);
+  const f = await run(true, async t => { pick(t); await t.finish(); }, kept); assert.equal(f.saves[0].forms.日, 'planner'); assert.equal(f.saves[0].setup, 'chosen');
+});
+test('設定が外から届いたら取り込み、決まっていれば案内を閉じる。読めないものと、まだ決まっていないものでは閉じない', async () => {
+  const run = async data => { const v = FIRST({}, { saved: { setup: 'new' } }); let left = 0; v.p.weekNumbers = () => {}; v.p.touring = { leave: () => { left++; } }; v.p.loadData = async () => data; await v.p.onExternalSettingsChange(); return [left, v.p.settings.setup, v.p.settings.showMemos, v.saves.length]; };
+  assert.deepEqual(await run({ setup: 'chosen', forms: ALL('own'), showMemos: true }), [1, 'chosen', true, 0]); assert.deepEqual(await run({ setup: 'new', showMemos: true }), [0, 'new', true, 0]); assert.deepEqual(await run(null), [0, 'new', false, 0]);
+});
+test('形の行の説明：枚数、場所、型。替える設定の名前と、入れる型の場所', async () => {
+  const tpl = { '型/日.md': '## 自分の日\n### 小\n', '型/週.md': '## 自分\n' }, v = FIRST({ ...tpl, '日記/2027/01/2027-01-14.md': 'x', '日記/2019/05/2019-05-01.md': 'x', '日記/週/2027-W02.md': 'x' }, { pn: MY.all, core: { folder: '', template: '型/標準' } }), row = async (kind, form, w = v) => { const x = await w.p.formInfo(kind, form); return [x.text, ...x.notes]; };
+  assert.deepEqual(await row('日', 'own'), ['「日記」に2枚あります。型は「型/日」']); assert.deepEqual(await row('週', 'own'), ['「日記/週」に1枚あります。型は「型/週」']); assert.deepEqual(await row('月', 'own'), ['まだノートがありません', '型を決めていないので、新しいノートは白紙です']); assert.deepEqual(await row('四半期', 'own'), ['まだノートがありません。型は「型/期」', '型「型/期」が見つかりません']);
+  const d = await row('日', 'planner'); assert.equal(d.length, 2); assert.match(d[1], /Periodic Notes/); assert.match(d[1], /「型\/日」/); assert.match(d[1], /「08_テンプレート\/デイリーノート」/); assert.deepEqual((await row('日', 'off')).length, 1);
+  const s = FIRST({ ...tpl, ...TPLS }, { core: { folder: 'D', template: '型/日' } }), n = await row('日', 'planner', s); assert.match(n[1], /標準の「デイリーノート」/); assert.doesNotMatch(n[1], /下のボタンで/); assert.match(d[1], /下のボタンで型のファイルを作ってから/);
+  const plug = FIRST(tpl, { saved: { dailyTemplate: '型/日' } }); assert.match((await row('日', 'planner', plug))[1], /この設定の「デイリーノートのテンプレート」/);
+  const same = FIRST(TPLS, { core: { folder: '01_計画', format: c.DEFAULTS.dailyFormat, template: '08_テンプレート/デイリーノート' } }); assert.equal((await row('日', 'planner', same)).length, 1); // もうこのプラグインの型
+});
+test('形の行の知らせ：期間が読めない書式、Periodic Notes の日の型だけが空、このプラグインの形では作れない場所', async () => {
+  const bad = { daily: { folder: '日記', format: 'MM-DD', template: '', enabled: true } }, v = FIRST({ '日記/01-14.md': 'x' }, { pn: bad }), i = await v.p.formInfo('日', 'own'); assert.match(i.notes.join(), /この書式からは期間が読めないので、目標を出せません/); assert.match(i.text, /1枚/);
+  await v.p.decide(); assert.equal(v.p.formOf('日'), 'own'); // 読めない書式でも、ノートがあれば自分の形のまま
+  const e = FIRST({ '型/標準.md': '## 自分' }, { pn: { daily: { folder: 'D', format: '', template: '', enabled: true } }, core: { folder: 'D', template: '型/標準' } }); for (const f of ['own', 'planner']) assert.match((await e.p.formInfo('日', f)).notes[0], /Periodic Notes の日の型が空/); assert.equal((await e.p.formInfo('日', 'own')).notes.length, 1);
+  const u = FIRST({}, { pn: { weekly: { folder: '週', format: '[週]', enabled: true } }, saved: { setup: 'chosen', forms: ALL('planner') } }); assert.match((await u.p.formInfo('週')).notes[0], /作れません.*期間が読めません/); assert.deepEqual((await FIRST({}).p.formInfo('週', 'planner')).notes, []);
+});
+test('見出しを抜き出す：箇条書きの中の見出しと、リンクの名前。コードと、ノートの情報は読まない', () => {
+  assert.deepEqual(c.headsOf('---\n# x: 1\n---\n# 題\n## ☀️ **朝**\n- #### 目標\n```\n# code\n```\n### [[a|b]]\n#タグ\n##  \n').map(x => [x.text, x.deep]), [['題', 1], ['☀️ 朝', 2], ['目標', 4], ['b', 3]]);
+});
+test('設定の画面：0.1.2 の項目が全部残り、案内と同じ言葉と値で出る', async () => {
+  const v = FIRST({ [YEAR]: PLANNED }, { saved: { count: 3, myName: '僕' } }), s = Object.create(PolarisPlanner.Settings.prototype); s.plugin = v.p; v.p.tab = s; s.update = () => {}; await v.p.decide();
+  const all = s.getSettingDefinitions(), flat = all.flatMap(x => x.items || [x]), keys = flat.map(x => x.control?.key || x.id).filter(Boolean);
+  for (const key of ['myName', 'sheetFolder', 'taskFolder', 'projectFolder', 'projectTemplate', 'memoFolder', 'autoMake', 'autoCopy', 'style', 'dailyFolder', 'dailyFormat', 'dailyTemplate', 'homePath', 'usualPath', 'isoWeek', 'heading', 'date']) assert.equal(keys.filter(k => k === key).length, 1, key);
+  assert.equal(all[0].name, '案内をもう一度見る'); assert.deepEqual(all.map(x => x.heading).filter(Boolean).slice(0, 2), ['これから作るノートの形', '使う機能']); assert.deepEqual(all[1].items.map(x => x.name), ['日', '週', '月', '四半期', '年']); assert.deepEqual(all[2].items.map(x => x.id), ['frame', 'practiceSheet', 'autoMake', 'autoCopy', 'showProjects', 'showMemos']);
+  assert.deepEqual([s.getControlValue('showMemos'), s.getControlValue('autoMake'), s.getControlValue('myName')], [true, true, '僕']); await s.setControlValue('showMemos', false); assert.equal(v.saves.at(-1).showMemos, false); assert.equal(s.getControlValue('showMemos'), false);
+  let weeks = 0; v.p.weekNumbers = () => { weeks++; }; await s.setControlValue('isoWeek', true); assert.equal(weeks, 1); assert.equal(v.saves.at(-1).isoWeek, true);
+});
+test('実践設定シート：決まった場所に5つの欄で作り、2回目は同じノートを開く。期間のノートと取り違えない', async () => {
+  const at = `01_計画/実践設定シート/${D} 実践設定シート.md`, v = FIRST({ [YEAR]: PLANNED }, { saved: { setup: 'chosen', forms: ALL('planner'), practiceSheet: true, ...OFFS } }); await v.p.openPractice(); await v.p.openPractice(); assert.deepEqual(v.log, [`作る ${at}`, `開く ${at}`, `開く ${at}`]);
+  assert.deepEqual(c.headsOf(v.data.get(at)).map(x => x.text), ['障害コントラスト', '障害フィックス', '質問型アクション', '現実イメージング', '固定式ビジュアルリマインダー']); assert.doesNotMatch(v.data.get(at), /デイリータスク/);
+  await v.p.loadSheets(); assert.equal(v.p.periodAt(at), null); assert.equal(v.p.dailyPath(), DAY_OF(D)); assert.equal(v.p.sheetList().filter(x => c.KINDS.includes(x.kind)).length, 1); assert.ok(!c.problems(v.p.sheetList(), D).some(x => x.sheet.file.path === at));
+});
+const PRACTICE_FIX = async (day, sheet, on = true, tpl) => { const at = `01_計画/実践設定シート/${D} 実践設定シート.md`, v = SYNC({ ...(day !== null && { [DAY_OF(D)]: day }), ...(sheet !== null && { [at]: sheet }), ...(tpl && { '型/日.md': tpl }) }); Object.assign(v.p.settings, { setup: 'chosen', forms: ALL('planner'), practiceSheet: on, ...(tpl && { dailyTemplate: '型/日' }) }); await v.p.sync(DAY_OF(D)); return { v, at, in: v.p.practiceIn, fix: v.p.practice.障害フィックス, ask: v.p.practice.質問型アクション }; };
+test('実践設定シートの中身：日のノートに見出しがある日はそちら、なければ別のノート。オフなら読まない。ノートは書き換えない', async () => {
+  const S1 = '## 障害フィックス\n- 別\n## 質問型アクション\n- 私は、8時に走るか？\n', got = async (...a) => { const x = await PRACTICE_FIX(...a); assert.ok(!x.v.log.some(l => /書く|作る/.test(l))); return [x.in, x.fix, x.ask]; };
+  assert.deepEqual(await got('# 日記', S1), ['note', ['別'], ['私は、8時に走るか？']]); assert.deepEqual(await got('### 障害フィックス\n- 日\n', S1), ['day', ['日'], []]); assert.deepEqual(await got('### 障害コントラスト\n- \n', S1), ['day', [], []]);
+  assert.deepEqual(await got('## デイリータスクの選択\n- [ ] a\n', S1), ['note', ['別'], ['私は、8時に走るか？']]); assert.deepEqual(await got(null, S1), ['note', ['別'], ['私は、8時に走るか？']]); assert.deepEqual(await got('# 日記', null), ['note', [], []]);
+  assert.deepEqual(await got(null, null, true, '### 障害コントラスト\n- \n'), ['day', [], []]); // まだない日のノートの型に見出しがあれば、日のノートに書く人
+  assert.deepEqual(await got('### 障害フィックス\n- 日\n', S1, false), ['', [], []]);
+});
+// 画面をまねた木に描いて、文を返す
+class El2 { constructor(tag, o) { o = typeof o === 'string' ? { cls: o } : o || {}; Object.assign(this, { tag, text: o.text || '', cls: o.cls || '', kids: [] }); } add(t, o) { const e = new El2(t, o); this.kids.push(e); return e; } createDiv(o) { return this.add('div', o); } createSpan(o) { return this.add('span', o); } createEl(t, o) { return this.add(t, o); } addClass() {} setText(t) { this.text = t; } empty() { this.kids = []; } all() { return [this, ...this.kids.flatMap(k => k.all())]; } get texts() { return this.all().map(e => e.text).filter(Boolean); } press(t) { return this.all().find(e => e.tag === 'button' && e.text === t).onclick(); } }
+const SCREEN = (v, Class = 'Home', more = {}) => { const h = Object.create(PolarisPlanner[Class].prototype), root = new El2('div'); v.p.rows ||= []; v.p.agenda ||= []; v.p.offer ||= []; v.p.practice ||= c.readPractice('').parts; v.p.minute = () => 600; v.p.app.vault.getConfig = () => ''; v.p.madeOn = () => D; Object.assign(v.p, { converts: () => false }); Object.assign(h, { plugin: v.p, app: v.p.app, containerEl: root, picture() {}, ...more }); return { h, root }; };
+test('オンとオフ：プロジェクトの一覧、最近のメモ、実践設定シートは、オンのときだけホームに出る', async () => {
+  const see = async (...on) => { const v = SYNC({ [DAY_OF(D)]: '# 日記', '04_メモ/a.md': 'メモの文', '02_プロジェクト/b.md': 'x' }); v.p.madeOn = () => D; Object.assign(v.p.settings, { setup: 'chosen', forms: ALL('planner'), ...NEW_FEATURES, ...Object.fromEntries(on.map(k => [k, true])) }); await v.p.sync(DAY_OF(D)); await v.p.loadSheets(); const { h, root } = SCREEN(v); h.render(); const t = root.texts; return [t.some(x => /プロジェクト/.test(x)), t.includes('最近のメモ'), t.includes('実践設定シートを書く')]; };
+  assert.deepEqual(await see(), [false, false, false]); assert.deepEqual(await see('showProjects'), [true, false, false]); assert.deepEqual(await see('showMemos'), [false, true, false]); assert.deepEqual(await see('practiceSheet'), [false, false, true]);
+});
+test('実践設定シートをオフにすると、日のノートの「実践設定」のブロックも何も出さない', async () => {
+  const see = async on => { const x = await PRACTICE_FIX('### デイリータスクの選択\n- [ ] a\n### 質問型アクション\n- \n', null, on); await x.v.p.loadSheets(); const { h, root } = SCREEN(x.v, 'Draft', { path: DAY_OF(D) }); h.render(); return root.texts; };
+  assert.deepEqual(await see(true), ['質問の下書きを入れる（1件）']); assert.deepEqual(await see(false), []);
+});
+test('別のノートに書いた実践設定シートは、5つの欄ともホームに出る', async () => {
+  const x = await PRACTICE_FIX('# 日記', '## 障害コントラスト\n- い\n## 障害フィックス\n- ろ\n## 質問型アクション\n- は\n## 現実イメージング\n- に\n## 固定式ビジュアルリマインダー\n- ほ\n'); await x.v.p.loadSheets(); const { h, root } = SCREEN(x.v); h.render(); for (const t of ['い', 'ろ', 'は', 'に', 'ほ', '実践設定シートを書く']) assert.equal(root.texts.filter(y => y === t).length, 1, t);
+});
+test('上げた人のホーム：選べるようになったことを1回出す。閉じると、もう出ない。選ぶと案内が開く', async () => {
+  const TEXT = 'ノートの形と使う機能を選べるようになりました。デイリーノートの上に、今の目標の枠を出すこともできます。今の使い方のまま動いています', make = async setup => { const v = FIRST({ [YEAR]: PLANNED }, { saved: { setup, forms: ALL('planner') } }); await v.p.loadSheets(); const { h, root } = SCREEN(v); h.render(); return { v, h, root }; };
+  const a = await make('kept'); assert.ok(a.root.texts.includes(TEXT)); await a.root.press('閉じる'); assert.equal(a.v.saves.at(-1).told, true); assert.equal(a.v.tours, 0); a.h.render(); assert.ok(!a.root.texts.includes(TEXT));
+  const b = await make('kept'); await b.root.press('選ぶ'); assert.equal(b.v.tours, 1); assert.equal(b.v.saves.at(-1).told, true); for (const s of ['chosen', 'closed', 'new']) assert.ok(!(await make(s)).root.texts.includes(TEXT), s);
+});
+test('「ターゲット」のない自分の形のノート：目標の見出しを聞き、選ぶと期間ごとに覚えて、その下を目標として読む', async () => {
+  const W = '日記/週/2027-W03.md', files = { [W]: '# 週\n## Goals\n- 走る\n## Memo\n- x\n' }, v = FIRST(files, { pn: MY.all, saved: { setup: 'chosen', forms: ALL('own') } }); await v.p.loadSheets(); const { h, root } = SCREEN(v); h.render();
+  assert.ok(root.texts.some(t => /目標をどの見出しに書いていますか？/.test(t))); assert.deepEqual(root.all().filter(e => e.tag === 'button' && /^「/.test(e.text) && !/作る/.test(e.text)).map(e => e.text), ['「週」', '「Goals」', '「Memo」']);
+  await root.press('「Goals」'); assert.deepEqual(v.p.settings.goalHeadings, { 週: 'Goals' }); await v.p.loadSheets(); assert.equal(v.p.read().plan.週.data.ターゲット.text, '走る'); h.render(); assert.ok(!root.texts.some(t => /どの見出し/.test(t))); assert.equal(v.data.get(W), files[W]);
+  // このプラグインの形のノートと、見出しのないノートには聞かない
+  for (const [text, form] of [['## Goals\n- a', 'planner'], ['白紙に書いた文', 'own'], ['## ターゲット\n- a', 'own']]) { const x = FIRST({ [W]: text, '01_計画/2027/03_週/2027-W02.md': text }, { pn: form === 'own' ? MY.all : undefined, saved: { setup: 'chosen', forms: ALL(form) } }); await x.p.loadSheets(); const s = SCREEN(x); s.h.render(); assert.ok(!s.root.texts.some(t => /どの見出し/.test(t)), text); }
+});
+const THEIR = { weekly: MY.all.weekly, monthly: MY.all.monthly }, READ = v => v.p.sheetList().map(x => [x.file.path, x.期間, x.own]), W3 = '日記/週/2027-W03.md'; // 自分の書式 gggg-[W]ww では、ISOの 2027-W02 の週が 2027-W03 になる
+test('このプラグインの形の期間も、Periodic Notes が有効なら、その場所と名前で作り、読み、つなぐ。自分の形としては扱わない', async () => {
+  const v = FIRST({ [YEAR]: PLANNED }, { pn: { weekly: { ...MY.all.weekly, template: '' }, monthly: MY.all.monthly }, saved: { setup: 'chosen', forms: ALL('planner'), ...OFFS } });
+  assert.equal(await v.p.makeSheet('2027-W02'), true); assert.equal(await v.p.makeSheet('2027-01'), true); assert.deepEqual(madeIn(v), [W3, '日記/月/2027年1月.md']);
+  assert.match(v.data.get(W3), /^\[\[2027年1月\]\] \[\[2027-Q1\]\] \[\[2027\]\]\n[\s\S]*polaris-planner\nシート[\s\S]*\[\[2027-01-11\|1月11日（月）\]\]/); assert.match(v.data.get('日記/月/2027年1月.md'), /- \[\[2027-W03\]\]（1\/11〜1\/17）/);
+  await v.p.loadSheets(); assert.deepEqual(READ(v), [[YEAR, '2027', false], ['日記/月/2027年1月.md', '2027-01', false], [W3, '2027-W02', false]].sort((a, b) => a[0].localeCompare(b[0], 'ja')));
+  assert.deepEqual(v.p.periodAt(W3), { kind: '週', name: '2027-W02' }); assert.equal(v.p.cares(W3), true); assert.equal(v.p.linkName('2027-W02'), '2027-W03'); assert.equal(v.p.periodOf('2027-W03'), '2027-W02');
+  const n = madeIn(v).length; await v.p.makeSheet('2027-W02'); assert.equal(madeIn(v).length, n); assert.equal(v.log.at(-1), `開く ${W3}`); // もうあれば、それを開く
+  await v.workspace.openLinkText('2027-W04', '日記/月/2027年1月.md'); assert.ok(v.data.has('日記/週/2027-W04.md')); assert.match(v.data.get('日記/週/2027-W04.md'), /1月18日/);
+  assert.deepEqual((await v.p.formInfo('週')).notes, []);
+});
+test('Periodic Notes の場所に自分の型があれば、このプラグインの形を選んでも、替えるまではその型で作る', async () => {
+  const v = FIRST({ '型/週.md': '## 自分 {{title}}\n' }, { pn: THEIR, saved: { setup: 'chosen', forms: ALL('planner'), ...OFFS } }); await v.p.makeSheet('2027-W02'); assert.equal(v.data.get(W3), '## 自分 2027-W03\n'); assert.match((await v.p.formInfo('週')).notes[0], /替えるまでは、その型で作ります/);
+});
+test('Periodic Notes の場所が無効か、期間のフォルダーと同じなら、作る場所は変わらない', async () => {
+  const make = async weekly => { const v = FIRST({}, { pn: { weekly }, saved: { setup: 'chosen', forms: ALL('planner'), ...OFFS } }); await v.p.makeSheet('2027-W02'); return [...madeIn(v), ...said]; }, usual = '01_計画/2027/03_週/2027-W02.md';
+  assert.deepEqual(await make({ ...MY.all.weekly, enabled: false }), [usual]); assert.deepEqual(await make({ folder: '01_計画', format: 'GGGG/[03_週]/GGGG-[W]WW', enabled: true }), [usual]); assert.deepEqual(await make({ folder: '', format: '', enabled: true }), ['2027-W03.md']);
+});
+test('読む順番：期間のフォルダーの中が先。同じ期間のノートがないときだけ、Periodic Notes の場所を読む。上げた人が読めていたノートは、選び直しても読める', async () => {
+  const A = '01_計画/2027/03_週/2027-W02.md', B = '日記/週/2027-W04.md', v = FIRST({ [A]: PLANNED, [W3]: PLANNED, [B]: PLANNED }, { pn: { weekly: { ...MY.all.weekly, template: '' } }, saved: { count: 3 } }), want = [[A, '2027-W02', false], [B, '2027-W03', false]];
+  await v.p.greet(true); await v.p.loadSheets(); assert.equal(v.p.settings.forms.週, 'planner'); assert.deepEqual(READ(v), want); assert.equal(v.p.periodAt(W3), null);
+  await v.p.setForm('日', 'off'); await v.p.loadSheets(); assert.deepEqual(READ(v), want); await v.p.choose(await v.p.choices(), 'chosen'); await v.p.loadSheets(); assert.deepEqual(READ(v), want); await v.p.setForm('週', 'planner'); await v.p.loadSheets(); assert.deepEqual(READ(v), want);
+});
+test('上げた人の作る場所：前の版で作れていた場所はそのまま。作れなかった場所なら Periodic Notes の場所', async () => {
+  const run = async (weekly, W = '01_計画/2027/03_週/2027-W01.md') => { const v = FIRST({ [W]: PLANNED, [YEAR]: PLANNED }, { pn: { weekly }, saved: { count: 3, ...OFFS } }); await v.p.greet(true); const ok = await v.p.makeSheet('2027-W02'); return [ok, ...madeIn(v)]; };
+  assert.deepEqual(await run({ folder: '', format: '', enabled: true }), [true, '01_計画/2027/03_週/2027-W02.md']); assert.deepEqual(await run({ ...MY.all.weekly, template: '' }), [true, W3]);
+  assert.deepEqual(await run({ folder: '01_計画/週', format: 'gggg-[W]ww', enabled: true }, '01_計画/週/2027-W01.md'), [false]); // 前の版が名前のとおり（ISOの週）に読んでいたフォルダーに、ずれた名前を足すと取り違える
+});
+test('上げた人のリンク：前の版が書いた ISO の名前のままつながり、新しく書くリンクは場所まで書いて取り違えない', async () => {
+  const M = '01_計画/2027/02_月/2027-01.md', v = FIRST({ [YEAR]: PLANNED, [M]: BLOCK + EMPTY('- [[2027-W02]]\n\t- 仕事：a\n'), '01_計画/2027/03_週/2027-W01.md': PLANNED }, { pn: { weekly: { ...MY.all.weekly, template: '' } }, saved: { count: 3, ...OFFS } }); await v.p.greet(true); await v.p.loadSheets();
+  await v.workspace.openLinkText('2027-W02', M); assert.deepEqual(madeIn(v), [W3]); assert.equal(v.log.at(-1), `開く ${W3}`); assert.equal(v.p.linkName('2027-W02'), '日記/週/2027-W03'); assert.equal(v.p.periodOf('日記/週/2027-W03'), '2027-W02'); assert.equal(v.p.linkName('2027-W01'), '2027-W01');
+});
+test('ノートを先に作る：Periodic Notes の場所にもう1枚作らず、消したノートを作り直さない', async () => {
+  const v = FIRST({ ...TPLS, [YEAR]: PLANNED }, { pn: { weekly: { ...MY.all.weekly, template: '' } }, saved: { setup: 'chosen', forms: { ...ALL('planner'), 日: 'off' }, autoMake: true, autoCopy: false } }), weeks = () => madeIn(v).filter(x => /日記\/週/.test(x));
+  await v.p.grow(''); const n = weeks(); assert.deepEqual(n, ['2027-W02', '2027-W03', '2027-W04', '2027-W05'].map(x => `日記/週/${x}.md`)); said.length = 0; await v.p.grow(''); assert.deepEqual(weeks(), n); assert.deepEqual(said, []); v.vault.remove(W3); await v.p.grow(''); assert.deepEqual(weeks(), n); assert.equal(v.data.has(W3), false);
+});
+test('年のノートを Periodic Notes の場所に置く人：目標を作るボタンと、欄を足すボタンが、その場所のノートに効く', async () => {
+  const pn = { yearly: { folder: '年', format: 'YYYY[年]', enabled: true } }, v = FIRST({ '年/2027年.md': '家計' }, { pn, saved: { setup: 'chosen', forms: ALL('planner'), ...OFFS } }); await v.p.loadSheets(); assert.equal(v.p.usedYear('2027'), 'here'); assert.equal(await v.p.addPlan('2027'), true); assert.match(v.data.get('年/2027年.md'), /^家計\n\n```polaris-planner\nシート/);
+  const w = FIRST({ 'ほか/2027.md': 'x' }, { pn, saved: { setup: 'chosen', forms: ALL('planner'), ...OFFS } }); await w.p.loadSheets(); assert.equal(w.p.usedYear('2027'), ''); assert.equal(await w.p.makeSheet('2027'), true); assert.deepEqual(madeIn(w), ['年/2027年.md']);
+});
+test('上げた人の日の型：ファイルがなければ、前の版の内蔵の型で作り続ける。日の形を選び直したら新しい型。ほかの期間を変えただけなら前のまま', async () => {
+  const mark = { [DAY_OF('2027-01-14')]: '```polaris-planner\n今日\n```\n', [YEAR]: PLANNED }, make = async (act = () => {}, files = mark) => { const v = FIRST(files, { saved: { count: 3, ...OFFS } }); await v.p.greet(true); await act(v); await v.p.openDaily(); return [v.data.get(DAY_OF(D)), v]; }, old = x => /polaris-planner\n今日/.test(x) && c.headsOf(x).some(h => h.text === '障害コントラスト');
+  const [kept, v] = await make(); assert.ok(old(kept)); assert.equal(v.p.value('practiceSheet'), true); assert.ok(old((await make(x => x.p.setForm('週', 'off')))[0])); assert.ok(old((await make(async x => x.p.choose(await x.p.choices(), 'chosen')))[0]));
+  assert.equal((await make(async x => { await x.p.setForm('日', 'own'); await x.p.setForm('日', 'planner'); }))[0], c.TEMPLATES[c.DEFAULTS.dailyTemplate].replace('{{date:GGGG-[W]WW}}', '2027-W02')); assert.ok(!old((await make(async x => x.p.choose(await x.p.choices(), 'chosen', ['日'])))[0]));
+  assert.ok(!old((await make(undefined, { ...mark, ...TPLS }))[0])); // 型のファイルがあれば、それを使う
+  const n = FIRST({}, { saved: { setup: 'closed', forms: ALL('planner') } }); await n.p.openDaily(); assert.ok(!old(n.data.get(DAY_OF(D)))); // 新しく入れた人
+  const cards = await FIRST({}).p.dayCards(); assert.deepEqual(cards.planner.heads.map(x => x.text), ['頭の中を書き出す', '今日の予定', '今日の記録', '夜のひとこと']);
+  assert.deepEqual([c.oldWay({ setup: '' }, '日'), c.oldWay({ setup: 'kept', asBefore: ['日'] }, '日'), c.oldWay({ setup: 'kept', asBefore: ['日'] }, '週'), c.oldWay({ setup: 'chosen', asBefore: [] }, '日'), c.oldWay({ setup: 'new' }, '日')], [true, true, false, false, false]); assert.equal(c.builtIn('ない.md', { setup: '' }), null);
+});
+test('案内で日のカードを押し直した人は、新しい型を選んだ人。押さずに終えれば前のまま', async () => {
+  for (const [click, want] of [[false, true], [true, false]]) { const v = FIRST({ [YEAR]: PLANNED }, { saved: { count: 3 } }); await v.p.greet(true); const t = await TOUR(v, true); if (click) t.pickDay('planner'); await t.finish(); assert.equal(c.oldWay(v.p.settings, '日'), want); assert.equal(c.oldWay(v.p.settings, '週'), true); }
+});
+test('目標の見出しの選び直し：選んだ期間だけ、行に名前が出る。選び直すと忘れて、ホームでもう一度聞く', async () => {
+  const v = FIRST({ [W3]: '## **Goals**\n- 走る\n' }, { pn: MY.all, saved: { setup: 'chosen', forms: ALL('own'), goalHeadings: { 週: '**Goals**', 月: 'M' } } }); assert.equal((await v.p.formInfo('週')).goal, '目標は「Goals」から読んでいます'); assert.equal((await v.p.formInfo('年')).goal, ''); assert.equal((await v.p.formInfo('週', 'planner')).goal, '');
+  await v.p.forgetGoalHeading('週'); assert.deepEqual(v.saves.at(-1).goalHeadings, { 週: null, 月: 'M' }); await v.p.loadSheets(); const { h, root } = SCREEN(v); h.render(); assert.ok(root.texts.some(x => /目標をどの見出しに/.test(x))); assert.equal((await v.p.formInfo('週')).goal, '次にホームを開いたとき、もう一度聞きます');
+});
+test('期間のフォルダーの中の、週の始まりが日曜の名前：上げた人は前の版と同じに名前のとおり、選び直した人は Periodic Notes の週として読む', async () => {
+  const A = '01_計画/週/2027-W03.md', v = FIRST({ [A]: PLANNED }, { pn: { weekly: { folder: '01_計画/週', format: 'gggg-[W]ww', enabled: true } }, saved: { count: 3, ...OFFS } }); await v.p.greet(true); await v.p.loadSheets(); assert.deepEqual(READ(v), [[A, '2027-W03', false]]);
+  await v.p.setForm('週', 'planner'); await v.p.loadSheets(); assert.deepEqual(READ(v), [[A, '2027-W02', false]]); assert.deepEqual(v.p.settings.asBefore, ['年', '四半期', '月', '日']);
+});
+test('案内で形を変えた期間は、前の版のままをやめる。変えなかった期間は続ける', async () => {
+  const v = FIRST({ [YEAR]: PLANNED }, { saved: { count: 3 } }); await v.p.greet(true); const x = await v.p.choices(); x.forms.月 = 'off'; await v.p.choose(x, 'chosen'); assert.deepEqual(v.saves.at(-1).asBefore, ['年', '四半期', '週', '日']); assert.deepEqual(c.DEFAULTS.asBefore, []);
+});
+test('上げた人の Periodic Notes の場所には、自動では作らず、書かない。押したときだけ作る。自分の型のノートに、見出しがないとは言わない', async () => {
+  const W = '日記/週/2027-W04.md', own = '## ターゲット\n- 走る\n', files = { ...TPLS, [YEAR]: PLANNED, '01_計画/2027/03_週/2027-W08.md': PLANNED, [W3]: BLOCK + EMPTY('- \n'), [W]: own, '型/週.md': own }, v = FIRST(files, { pn: { weekly: MY.all.weekly }, saved: { count: 3 } });
+  await v.p.greet(true); assert.equal(v.p.settings.forms.週, 'planner'); for (const x of ['', '2027-W02', '2027-01']) await v.p.grow(x); assert.equal(v.data.get(W3), files[W3]); assert.equal(madeIn(v).some(x => /日記/.test(x)), false); assert.ok(madeIn(v).some(x => /01_四半期/.test(x)));
+  await v.p.loadSheets(); assert.ok(!c.problems(v.p.sheetList(), D).some(x => x.sheet.file.path === W)); assert.equal(await v.p.makeSheet('2027-W05'), true); assert.ok(v.data.has('日記/週/2027-W06.md'));
+  // 新しく入れて、「ノートを先に作る」を自分でオンにした人には、作って、つなぐ
+  const n = FIRST(files, { pn: { weekly: { ...MY.all.weekly, template: '' } }, saved: { setup: 'chosen', forms: ALL('planner'), autoMake: true } }); await n.p.grow('2027-W02'); assert.match(n.data.get(W3), /\[\[2027-01-11/); assert.ok(madeIn(n).some(x => /日記\/週/.test(x)));
+});
+
+/* ---- 0.2.0 の見直しで直したところ ---- */
+const settled = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+const OUT = (v, data) => { v.p.weekNumbers = () => {}; v.p.loadData = async () => structuredClone(data); return v.p.onExternalSettingsChange(); }; // ほかの端末の設定が届いた
+test('日のノートを使わない人、まだ選んでいない人、書式から日付が読めない人：チェックもタスクも書き換えず、予定も画面に出さない', async () => {
+  const TASK = '---\n状態: 完了\n完了日: 2027-01-15\n進んだ量: 3\n自動で入れた量: 3\n---\n本文', run = async (note, set, { at = DAY_OF(D), task = TASK, base, core, saved = {} } = {}) => { const v = SYNC({ [at]: note, [MEMO]: task }); if (core) v.p.app.internalPlugins.getEnabledPluginById = () => ({ options: core }); v.p.saved = saved; Object.assign(v.p.settings, set); if (base !== undefined) v.p.remember(D, MEMO, base, '予'); await v.p.loadSheets(); await v.p.sync(at); return [v.log, v.p.rows.length + v.p.agenda.length + v.p.offer.length, v]; };
+  const both = async (set, opt) => { for (const [x, task, base] of [[' ', TASK], ['x', '---\n状態: これから\n---\n'], [' ', TASK, true]]) { const [log, shown] = await run(LINE(x), set, { ...opt, task, base }); assert.deepEqual([log, shown], [[], 0], JSON.stringify([set, x])); } };
+  await both({ setup: 'new' }); await both({ setup: 'chosen', forms: { ...ALL('planner'), 日: 'off' } }); await both({ setup: '' }, { saved: null });
+  for (const forms of [ALL('own'), ALL('planner')]) await both({ setup: 'chosen', forms }, { at: '日記/2027-01.md', core: { folder: '日記', format: 'YYYY-MM' } });
+  // 自分の形のままの人と、このプラグインの形の人の連動は残す
+  for (const set of [{ setup: 'chosen', forms: ALL('own') }, { setup: 'kept', forms: ALL('planner') }, {}]) { const [log, shown, v] = await run(LINE(' '), set); assert.deepEqual(log, [`書く ${DAY_OF(D)}`]); assert.ok(shown > 0); assert.equal(v.data.get(DAY_OF(D)), LINE('x')); }
+  // 画面が古いまま押しても、日のノートには書かない
+  const [, , v] = await run(LINE(' '), { setup: 'chosen', forms: ALL('own') }, { task: '---\n状態: これから\n---\n' }), row = v.p.agenda[0]; v.p.settings.forms = { ...ALL('own'), 日: 'off' }; v.log.length = 0; await v.p.finishRow({ ...row, key: '' }, true); v.data.set(DAY_OF(D), '### デイリータスクの選択\n- [ ] a\n'); const press = () => v.p.finish({ file: v.vault.getFileByPath(DAY_OF(D)), plain: '文字：a' }, true); await press(); assert.deepEqual(v.log, []); v.p.settings.forms = ALL('own'); await press(); assert.equal(v.log.length, 1);
+});
+test('質問の下書きを入れるボタンは、日のノートを使わない人には出さず、押すまでに変わっていれば書かない', async () => {
+  const x = await PRACTICE_FIX('### デイリータスクの選択\n- [ ] a\n### 質問型アクション\n- \n', null); await x.v.p.loadSheets(); const { h, root } = SCREEN(x.v, 'Draft', { path: DAY_OF(D) }); h.render(); const b = root.all().find(e => e.tag === 'button'); x.v.p.settings.forms = { ...ALL('planner'), 日: 'off' }; x.v.log.length = 0; await b.onclick(); assert.deepEqual(x.v.log, []); h.render(); assert.deepEqual(root.texts, []);
+});
+test('設定のファイルがまだない前からの人：ホームを開いただけでは保存せず、ノートを先に作らない。あとから届いた設定を使う', async () => {
+  const files = { ...TPLS, 'ホーム.md': HOME_BLOCK, [YEAR]: PLANNED }, v = FIRST(files); await v.p.greet(true); for (const x of ['', '2027', '2027-W02']) await v.p.grow(x); assert.deepEqual([v.log, v.saves, v.tours], [[], [], 0]);
+  await OUT(v, { setup: 'chosen', forms: ALL('own'), ...OFFS }); await v.p.greet(true); await v.p.grow(); assert.deepEqual([v.log, v.saves, v.p.formOf('週')], [[], [], 'own']);
+  // ノートを作るボタン、日のノート、リンク、設定、案内のどれかで、初めて保存する
+  for (const [act, n] of [[p => p.makeSheet('2027-Q1'), 1], [p => p.openDaily(), 1], [p => p.change('showMemos', false), 1], [async p => p.choose(await p.choices(), 'chosen'), 1], [p => p.setForm('週', 'off'), 1]]) { const w = FIRST(files); await act(w.p); assert.equal(w.saves.length, n, String(act)); assert.ok(/kept|chosen/.test(w.saves[0].setup)); assert.ok(w.saves[0].asBefore.includes('年')); const m = w.log.length; await w.p.grow(); assert.ok(w.log.length > m); }
+  const l = FIRST(files); await l.workspace.openLinkText('2027-Q1', YEAR); assert.equal(l.saves.length, 1); const h = FIRST(files); await h.workspace.openLinkText('メモ', YEAR); assert.equal(h.saves.length, 0);
+  // もうある今日のノートを開くだけなら、保存しない
+  const o = FIRST({ ...files, [DAY_OF(D)]: 'x' }); await o.p.openDaily(); assert.deepEqual([o.log, o.saves], [[`開く ${DAY_OF(D)}`], []]);
+  // 設定が1つでも保存してあれば、前の版のまま先に作る
+  const s = FIRST(files, { saved: { count: 3 } }); await s.p.greet(true); await s.p.grow(); assert.equal(s.saves.length, 1); assert.equal(madeIn(s).length, 18);
+});
+test('先に作る・写すの途中で設定が変わるかプラグインが止まったら、次の1枚の手前で止める', async () => {
+  const files = { ...TPLS, [YEAR]: PLANNED }, set = { setup: 'chosen', forms: ALL('planner'), autoMake: true, autoCopy: true }, make = () => { const v = FIRST(files, { saved: set }); return v; };
+  for (const [name, stop] of [['オフが届く', v => OUT(v, { ...set, autoMake: false })], ['自分で切る', v => v.p.change('autoMake', false)], ['止まる', v => { v.p._loaded = false; }]]) { const v = make(), create = v.vault.create; let n = 0; v.vault.create = async (...a) => { const f = await create(...a); if (++n === 1) await stop(v); return f; }; await v.p.grow(); assert.equal(madeIn(v).length, 1, name); assert.deepEqual(said.filter(x => /作れません/.test(x)), []); }
+  // 型を読んでいるあいだに、使わないが届いた
+  const r = make(), read = r.vault.read; let hit = false; r.vault.read = async f => { const t = await read(f); if (!hit && /08_/.test(f.path)) { hit = true; await OUT(r, { ...set, forms: ALL('off') }); } return t; }; await r.p.grow(); assert.deepEqual(madeIn(r), []); assert.ok(hit);
+  // 写す先を読んでいるあいだと、書く直前に、自分の形が届いた
+  const Q = '01_計画/2027/01_四半期/2027-Q1.md', up = { ...TPLS, [YEAR]: BLOCK + EMPTY('- [[2027-Q1]]\n\t- 仕事：売上\n', '### 仕事\n\n- [ ] a\n'), [Q]: BLOCK + EMPTY('- [[2027-01]]\n\t- 仕事：x\n') };
+  for (const at of ['read', 'process']) { const w = FIRST(up, { saved: { ...set, autoMake: false } }), was = w.vault[at]; let done = false; w.vault[at] = async (f, ...a) => { const go = async () => { if (!done && f.path === Q) { done = true; await OUT(w, { ...set, autoMake: false, autoCopy: false, forms: ALL('own') }); } }; if (at === 'process') await go(); const t = await was(f, ...a); if (at === 'read') await go(); return t; }; await w.p.loadSheets(); done = false; await w.p.grow('2027-Q1'); assert.ok(done, at); assert.equal(w.data.get(Q), up[Q], at); }
+});
+test('設定の保存が重なっても、どちらの変更も残り、最後の保存と画面の値が同じ。保存が終わる順が逆でも変わらない', async () => {
+  const slow = v => { let n = 0; v.p.saveData = async x => { const at = n++; for (let i = 0; i < (at ? 1 : 9); i++) await new Promise(r => setImmediate(r)); v.saves.push(structuredClone(x)); }; return v; };
+  const v = slow(FIRST({}, { saved: { setup: 'chosen', forms: ALL('planner') } })); await Promise.all([v.p.setForm('週', 'off'), v.p.setForm('月', 'own'), v.p.setGoalHeading('月', 'G'), v.p.setGoalHeading('年', 'Y'), v.p.change('showMemos', true), v.p.useHeading('Today')]);
+  const last = v.saves.at(-1); assert.deepEqual([last.forms.週, last.forms.月, last.goalHeadings, last.showMemos, last.heading], ['off', 'own', { 月: 'G', 年: 'Y' }, true, 'Today']); assert.deepEqual(v.p.settings, last);
+  // 保存しているあいだに届いた設定は、保存のあとに読む。画面の値は、ファイルにある物と同じになる
+  const w = slow(FIRST({}, { saved: { setup: 'chosen', forms: ALL('planner') } })); w.p.weekNumbers = () => {}; w.p.loadData = async () => structuredClone(w.disk || w.saves.at(-1)); const a = w.p.setForm('週', 'off'), b = w.p.onExternalSettingsChange(); await Promise.all([a, b]); assert.deepEqual(w.p.settings.forms, w.saves.at(-1).forms); assert.equal(w.p.settings.forms.週, 'off');
+  // 届いた設定を読んでいるあいだに保存しても、画面の値とファイルが食い違わない
+  let disk = { setup: 'chosen', forms: { ...ALL('planner'), 月: 'own' } }; const z = FIRST({}, { saved: { setup: 'chosen', forms: ALL('planner') } }); z.p.weekNumbers = () => {}; z.p.saveData = async x => { disk = structuredClone(x); }; z.p.loadData = async () => { const x = structuredClone(disk); await settled(); return x; }; await Promise.all([z.p.onExternalSettingsChange(), z.p.setForm('週', 'off')]); assert.deepEqual(z.p.settings.forms, disk.forms); assert.deepEqual([disk.forms.月, disk.forms.週], ['own', 'off']);
+  z.p.saveData = async x => { await settled(2); disk = structuredClone(x); }; z.p.loadData = async () => { const x = structuredClone(disk); await settled(9); return x; }; await Promise.all([z.p.setForm('年', 'off'), z.p.onExternalSettingsChange()]); assert.deepEqual(z.p.settings.forms, disk.forms); assert.equal(disk.forms.年, 'off'); // 逆の順
+});
+test('案内：変えた物だけを保存する。開いているあいだに届いた設定は、触っていない欄に入る', async () => {
+  const saved = { setup: 'kept', forms: ALL('planner'), frame: true, showMemos: false }, v = FIRST({}, { saved }), t = await TOUR(v, true); let drawn = 0; t.draw = () => { drawn++; }; v.p.touring = t; t.v.forms.月 = 'own';
+  await OUT(v, { ...saved, forms: { ...ALL('planner'), 週: 'off' }, frame: false, count: 5 }); assert.deepEqual([t.v.forms.週, t.v.forms.月, t.v.frame, drawn > 0, v.p.touring === t], ['off', 'own', false, true, true]);
+  await t.finish(); const s = v.saves.at(-1); assert.deepEqual([s.setup, s.forms, s.frame, s.count], ['chosen', { ...ALL('planner'), 週: 'off', 月: 'own' }, false, 5]);
+  // 案内を開いているあいだに設定の画面で変えた物も、戻さない
+  const o = FIRST({}, { saved }), q = await TOUR(o, true); await o.p.change('showMemos', true); await o.p.setForm('週', 'off'); q.v.forms.日 = 'own'; await q.finish(); assert.deepEqual([o.saves.at(-1).showMemos, o.saves.at(-1).forms], [true, { ...ALL('planner'), 週: 'off', 日: 'own' }]);
+  // まだ決めていない人の案内を閉じる：届いていた値を戻さず、決まっていない期間の値だけを入れる
+  const n = FIRST({}, { saved: { setup: 'new' } }); n.p.settings = n.p.filledIn(n.p.saved); const x = await TOUR(n); x.draw = () => {}; n.p.touring = x; x.v.forms.月 = 'own'; await OUT(n, { setup: 'new', forms: { 週: 'off' }, frame: false }); await x.close(); assert.deepEqual([n.saves.at(-1).setup, n.saves.at(-1).forms, n.saves.at(-1).frame], ['closed', { ...ALL('planner'), 週: 'off' }, false]);
+});
+test('設定を保存できなければ、画面の値を変えず、案内を閉じない。読めなかった設定では、自動で作らず、書かず、保存しない', async () => {
+  const v = FIRST({ ...TPLS }, { saved: { setup: 'new' } }), t = await TOUR(v); let closed = 0; t.close = () => { closed++; }; t.v.autoMake = true; v.p.saveData = async () => { throw Error('いっぱい'); };
+  await t.finish(); assert.deepEqual([closed, t.done, v.p.settings.setup, v.p.settings.forms], [0, false, 'new', null]); assert.ok(said.some(x => /保存できませんでした/.test(x))); v.p.saveData = async x => { v.saves.push(x); }; await t.finish(); assert.deepEqual([closed, v.saves.length, v.p.settings.setup], [1, 1, 'chosen']);
+  const u = FIRST({ ...TPLS, 'ホーム.md': HOME_BLOCK, [YEAR]: PLANNED, [DAY_OF(D)]: LINE(' '), [MEMO]: '---\n状態: 完了\n---\n' }, { saved: {} }); u.p.unread = 'd/data.json'; u.p.manifest = { dir: 'd' }; u.p.app.vault.adapter = { copy: async () => {} }; u.p.rows = []; u.workspace.trigger = () => {};
+  await u.p.greet(true); await u.p.grow(); await u.p.sync(DAY_OF(D)); assert.deepEqual([u.log, u.saves], [[], []]); await u.p.change('count', 4); assert.equal(u.saves.length, 1); await u.p.grow(); assert.ok(madeIn(u).length > 5);
+});
+test('上げた人が、ホームより先に設定から案内を開いて何も変えずに終えても、前の版の動きが残る', async () => {
+  for (const saved of [{ count: 3 }, null]) { const pn = { weekly: MY.all.weekly }, v = FIRST({ ...TPLS, 'ホーム.md': HOME_BLOCK, [YEAR]: PLANNED, '01_計画/2027/03_週/2027-W08.md': PLANNED }, { pn, saved }), t = await TOUR(v, true); await t.finish(); const s = v.saves.at(-1); assert.equal(v.saves.length, 1); assert.deepEqual([s.setup, s.asBefore, s.practiceSheet, s.autoMake], ['chosen', c.KINDS, false, true]); await v.p.grow(); assert.ok(!madeIn(v).some(x => /日記/.test(x))); }
+});
+test('上げた人：期間のフォルダーの外の年のノートを見つけても、先に作らず、書かない。無効にした Periodic Notes の期間の場所は使わない', async () => {
+  const W = '01_計画/2027/03_週/2027-W02.md', files = { ...TPLS, '年/2027.md': PLANNED, [W]: BLOCK + EMPTY('- \n') }, pn = { yearly: { folder: '年', format: 'YYYY', enabled: true } }, v = FIRST(files, { pn, saved: { count: 3 } }); await v.p.greet(true); for (const x of ['', '2027', '2027-W02']) await v.p.grow(x); assert.deepEqual(v.log, []);
+  const y = FIRST({ ...files, '01_計画/2026/2026.md': PLANNED }, { pn, saved: { count: 3 } }); await y.p.greet(true); for (const x of ['', '2027-W02']) await y.p.grow(x); assert.equal(y.data.get(W), files[W]);
+  await v.p.setForm('年', 'planner'); await v.p.grow(); assert.ok(madeIn(v).length > 5); // 選び直した人には作る
+  const off = { weekly: { folder: '日記/週', format: 'YYYY-[週]WW', template: '型/週', enabled: false } }, u = FIRST({ ...TPLS, [YEAR]: PLANNED }, { pn: off, saved: { count: 3 } }); await u.p.greet(true); await u.p.grow(); assert.ok(!madeIn(u).some(x => /週/.test(x))); assert.ok(madeIn(u).some(x => /02_月/.test(x))); assert.equal(await u.p.makeSheet('2027-W02'), true); assert.ok(u.data.has(W));
+  const n = FIRST({ ...TPLS, '型/週.md': '自分' }, { pn: { weekly: { folder: '01_計画/別', format: 'GGGG-[W]WW', template: '型/週', enabled: false } }, saved: { setup: 'chosen', forms: ALL('planner'), ...OFFS } }); await n.p.makeSheet('2027-W02'); assert.deepEqual(madeIn(n), [W]); assert.match(n.data.get(W), /シート/);
+});
+test('目標を写す相手は、フォルダーまで見て決める。前の年の同じ名前の週の目標を、今年に入れない', async () => {
+  const pn = { weekly: { folder: '週別', format: 'GGGG/[W]WW', enabled: true } }, M = y => `01_計画/${y}/02_月/${y}-01.md`, W = '週別/2027/W02.md', m = (link, goal) => BLOCK + EMPTY(`- [[${link}]]：仕事：${goal}\n`, '### 仕事\n\n- [ ] a\n'), run = async (a, b, more = {}) => { const files = { '01_計画/2026/2026.md': PLANNED, [YEAR]: PLANNED, [M(2026)]: m(a, '古い'), ...(b && { [M(2027)]: m(b, '今年') }), [W]: BLOCK + EMPTY('- [[2027-01-11]]：x\n'), ...more }, v = FIRST(files, { pn, saved: { setup: 'chosen', forms: ALL('planner'), autoMake: false, autoCopy: true } }); await v.p.grow('2027-W02'); await v.p.loadSheets(); const list = v.p.sheetList(), up = c.above(list.find(x => x.file.path === W), list); return [/古い/.test(v.data.get(W)), /今年/.test(v.data.get(W)), up?.sheet.期間 || '']; };
+  assert.deepEqual(await run('週別/2026/W02', '週別/2027/W02'), [false, true, '2027-01']); assert.deepEqual(await run('W02', null), [false, false, '']); assert.deepEqual(await run('W02', 'W02', { '週別/2026/W02.md': PLANNED }), [false, false, '']); assert.deepEqual(await run('2026/W02', '2027/W02'), [false, true, '2027-01']);
+});
+test('目標を足すのは、見出しの範囲の中だけ。箇条書きの見出しは字下げが戻ったら終わり、コードブロックの中には書かない', () => {
+  const add = (t, heading = 'Goals', heads = false) => c.addGoals(t, [{ group: '', text: 'a' }], { heads, heading }), read = t => c.parseSheet(t, { heading: 'Goals' }).ターゲット.lines;
+  const t1 = '- #### Goals\n  - 書く\n- 来週の予定\n  - [ ] \n- 買い物\n'; assert.equal(add(t1), '- #### Goals\n  - 書く\n  - [ ] a\n- 来週の予定\n  - [ ] \n- 買い物\n'); assert.deepEqual(read(t1), ['書く']); assert.equal(add('- #### Goals\n- 来週\n  - [ ] \n'), '- #### Goals\n\t- [ ] a\n- 来週\n  - [ ] \n');
+  assert.equal(add('\t- #### Goals\n\t\t- \n\t- 次\n\t\t- \n'), '\t- #### Goals\n\t\t- [ ] a\n\t- 次\n\t\t- \n');
+  const code = '## Goals\n\n```\n- [ ] \n### 例\n```\n\n## 次\n- \n'; for (const heads of [false, true]) { const x = add(code, 'Goals', heads); assert.match(x, /```\n- \[ \] \n### 例\n```\n\n?- \[ \] a\n/); assert.deepEqual(c.parseSheet(x, { heading: 'Goals' }).ターゲット.lines, ['a']); }
+  const nest = '## Goals\n\n````md\n```\n- [ ] \n```\n- [ ] \n````\n'; assert.ok(add(nest).startsWith(nest.trimEnd())); const open = '## Goals\n\n- [ ] \n\n```\n- [ ] \n'; assert.equal(add(open), open.replace('- [ ] ', '- [ ] a')); assert.equal(add('## Goals\n\n```\n- [ ] \n'), '## Goals\n- [ ] a\n\n```\n- [ ] \n');
+  assert.equal(c.addHeads('## ターゲット\n\n```\n### 仕事\n```\n\n## 次\n', ['仕事']).match(/### 仕事/g).length, 2); assert.equal(c.addGoals('## ターゲット\n\n### 仕事\n\n- [ ] \n\n### 重要度チェック\n\n- [ ] \n', [{ group: '', text: 'z' }, { group: '仕事', text: 'a' }]).split('### 重要度チェック')[1], '\n\n- [ ] \n'); // 読む側が終わりと見る見出しで、書く側も終わる
+});
+test('自分の型で作るときは、見出しを置き換えず、リンクも足さない。上げた人の期間のフォルダーの中は、前の版のまま', async () => {
+  const T = '[[2027-W02]]\n## ターゲット\n\n### 旅行\n\n- [ ] \n\n## リバースプランニング\n\n- \n', files = { [YEAR]: PLANNED, '型/月.md': T, '01_計画/2026/02_月/2026-12.md': PLANNED }, ours = { folder: '01_計画', format: 'YYYY/[02_月]/YYYY-MM' }, run = async (place, saved) => { const v = FIRST(files, { pn: { monthly: { ...place, template: '型/月', enabled: true }, weekly: MY.all.weekly }, saved }); await v.p.greet(true); assert.equal(await v.p.makeSheet('2027-01'), true); return v.data.get(madeIn(v)[0]); }, on = { setup: 'chosen', forms: ALL('planner'), autoMake: true };
+  assert.equal(await run({ folder: '日記/月', format: 'YYYY年M月' }, on), T); assert.equal(await run(ours, on), T); assert.match(await run(ours, { count: 3 }), /### 仕事/);
+});
+const PF = ['障害コントラスト', '障害フィックス', '質問型アクション', '現実イメージング', '固定式ビジュアルリマインダー'], hasPractice = t => PF.some(k => c.readPractice(t).at[k]), LEFT = '型「08_テンプレート/デイリーノート」に実践設定シートの欄が残っています。型から消すと、次のノートから入りません';
+const UPDAY = { [DAY_OF('2027-01-14')]: '```polaris-planner\n今日\n```\n', [YEAR]: PLANNED }, OLD_FILE = { '08_テンプレート/デイリーノート.md': '```polaris-planner\n今日\n```\n\n### 障害コントラスト\n\n- \n' };
+test('実践設定シートをオフにした上げた人：型のファイルがなければ、次の日のノートから欄が入らない。オンに戻せば前の型。画面の文も、作られるノートと同じ', async () => {
+  const v = FIRST(UPDAY, { saved: { count: 3, ...OFFS } }); await v.p.greet(true); assert.equal(v.p.value('practiceSheet'), true); const make = async d => { v.p.settings.date = d; await v.p.openDaily(); return v.data.get(DAY_OF(d)); };
+  assert.ok(hasPractice(await make('2027-01-15'))); assert.equal((await v.p.featureInfo('practiceSheet')).text, '障害コントラストや質問型アクションなどの欄を、デイリーノートに書きます');
+  await v.p.change('practiceSheet', false); assert.ok(!hasPractice(await make('2027-01-16'))); assert.ok(!(await v.p.featureInfo('practiceSheet')).notes.some(x => /残っています/.test(x))); await v.p.change('practiceSheet', true); assert.ok(hasPractice(await make('2027-01-17')));
+  // 案内：日のカードを押さず、オフにして終える。カードの見出しは、できるノートと同じ
+  const w = FIRST(UPDAY, { saved: { count: 3, ...OFFS } }); await w.p.greet(true); const t = await TOUR(w, true), card = async () => (await w.p.dayCards(t.state())).planner; assert.ok((await card()).heads.some(x => x.text === '障害コントラスト')); assert.equal((await card()).foot, '');
+  t.v.practiceSheet = false; const now = await card(); assert.deepEqual(now.heads.map(x => x.text), ['頭の中を書き出す', '今日の予定', '今日の記録', '夜のひとこと']); assert.equal(now.foot, '実践設定シートの欄は入りません'); await t.finish(); await w.p.openDaily(); assert.deepEqual(c.headsOf(w.data.get(DAY_OF(D))).map(x => x.text), now.heads.map(x => x.text));
+  const u = await TOUR(FIRST(UPDAY, { saved: { count: 3 } }), true); u.pickDay('planner'); assert.ok(!(await u.plugin.dayCards(u.state())).planner.heads.some(x => x.text === '障害コントラスト')); // 押し直すと新しい型
+});
+test('型のファイルに実践設定シートの欄がある人：オフのあいだ、日の行と機能の行に知らせる。型は書き換えない', async () => {
+  const pn = { daily: { folder: '01_計画', format: c.DEFAULTS.dailyFormat, template: '08_テンプレート/デイリーノート', enabled: true } };
+  for (const opt of [{}, { pn }]) { const files = { ...UPDAY, ...OLD_FILE }, v = FIRST(files, { ...opt, saved: { count: 3, ...OFFS } }); await v.p.greet(true); const see = async () => [(await v.p.formInfo('日')).notes.includes(LEFT), (await v.p.featureInfo('practiceSheet')).notes.includes(LEFT)]; assert.deepEqual(await see(), [false, false]); await v.p.change('practiceSheet', false); assert.deepEqual(await see(), [true, true]); assert.deepEqual((await v.p.formInfo('日', 'off')).notes, []); assert.equal(v.data.get('08_テンプレート/デイリーノート.md'), OLD_FILE['08_テンプレート/デイリーノート.md']); assert.deepEqual(v.log, []); assert.deepEqual((await v.p.formInfo('日', 'planner', { practice: true })).notes, []); }
+  const n = FIRST({}); await n.p.decide(); assert.match((await n.p.featureInfo('practiceSheet')).text, /デイリーノートには入りません$/);
+});
+test('上げた人の目標の枠は、オフから始める。知らせは、設定のファイルがまだない人にも出し、閉じても設定は保存しない', async () => {
+  const TEXT = 'ノートの形と使う機能を選べるようになりました。デイリーノートの上に、今の目標の枠を出すこともできます。今の使い方のまま動いています', home = async v => { await v.p.loadSheets(); const x = SCREEN(v); x.h.render(); return x.root; };
+  const a = FIRST({ [YEAR]: PLANNED }, { saved: { count: 3 } }); await a.p.greet(true); assert.equal(a.saves[0].frame, false); assert.ok((await home(a)).texts.includes(TEXT));
+  const b = FIRST({ [YEAR]: PLANNED }), r = await home(b); assert.equal(b.p.value('frame'), false); assert.ok(r.texts.includes(TEXT)); said.length = 0; await r.press('閉じる'); assert.deepEqual(b.saves, []); assert.ok(!(await home(b)).texts.includes(TEXT)); assert.deepEqual(said, ['設定の Polaris Planner でいつでも選べます']);
+  const n = FIRST({}); await n.p.decide(); assert.equal(n.p.value('frame'), true); assert.ok(!(await home(n)).texts.includes(TEXT));
+});
+test('上げた人が「選ぶ」から開いた案内を途中で閉じたら、設定で選べることを知らせる。設定から開いた人には知らせない', async () => {
+  for (const [say, n] of [[true, 1], [false, 0]]) { const v = FIRST({}, { saved: { setup: 'kept', forms: ALL('own') } }), t = await TOUR(v, true); t.say = say; said.length = 0; t.v.forms.日 = 'planner'; await t.close(); assert.equal(said.length, n); assert.deepEqual(v.saves, []); }
+});
+test('型のファイルを作るボタン：要るファイルがないときだけ出す。押すと内蔵の型から1つ作り、もうあれば上書きしない', async () => {
+  const core = { folder: 'D', template: '型/日' }, v = FIRST({ '型/日.md': '## 自分の日\n' }, { core, pn: { weekly: { folder: '週', template: '08_テンプレート/週間', enabled: true } }, saved: { setup: 'chosen', forms: ALL('planner') } }), info = (k, f) => v.p.formInfo(k, f), DP = '08_テンプレート/デイリーノート.md', WP = '08_テンプレート/週間.md';
+  assert.equal((await info('日')).make, DP); assert.doesNotMatch((await info('日')).notes.join(), /写して/); assert.equal((await info('日', 'own')).make, ''); assert.equal((await info('月')).make, '');
+  const w = await info('週'); assert.equal(w.make, WP); assert.ok(w.notes.includes('型「08_テンプレート/週間」が見つかりません')); // 設定だけを先に替えた人
+  assert.equal(await v.p.makeTemplate('日'), true); await v.p.makeTemplate('週'); assert.deepEqual(madeIn(v), [DP, WP]); assert.equal(v.data.get(DP), c.TEMPLATES[DP]); assert.equal(v.data.get(WP), c.TEMPLATES[WP]); assert.deepEqual([(await info('日')).make, (await info('週')).make, (await info('週')).notes], ['', '', []]);
+  v.data.set(DP, '人の文'); assert.equal(await v.p.makeTemplate('日'), true); assert.equal(v.data.get(DP), '人の文'); assert.deepEqual(v.saves, []);
+  const o = FIRST(UPDAY, { core: { folder: '01_計画', format: c.DEFAULTS.dailyFormat, template: '08_テンプレート/デイリーノート' }, saved: { count: 3 } }); await o.p.greet(true); assert.equal((await o.p.formInfo('日')).make, DP); await o.p.makeTemplate('日'); assert.ok(hasPractice(o.data.get(DP))); // 上げた人には、今使っている内蔵の型
+  assert.match((await FIRST({}, { core: { folder: 'D', template: '型/ない' }, saved: { setup: 'chosen', forms: ALL('own') } }).p.formInfo('日')).notes.join(), /型「型\/ない」が見つかりません/);
+});
+const ASK_HOME = async (files, saved, opt = {}) => { const v = FIRST(files, { ...opt, saved: { setup: 'chosen', forms: ALL('own'), ...saved } }); await v.p.loadSheets(); const x = SCREEN(v); x.h.render(); return { v, ...x }; };
+test('白紙で書く人：新しいノートが白紙になることと、目標を出す書き方が、画面で分かる。「出さない」で消せて、選び直せる', async () => {
+  const row = async (files, form) => (await FIRST(files, { saved: { setup: 'chosen', forms: ALL(form) } }).p.formInfo('年')).notes; assert.deepEqual(await row({}, 'own'), ['型を決めていないので、新しいノートは白紙です']); assert.deepEqual(await row({}, 'planner'), []);
+  const HOW = '目標をここに出すには、「2027」に「## ターゲット」の見出しを書き、その下に目標を書いてください', a = await ASK_HOME({ [YEAR]: '' }, { forms: { ...ALL('off'), 年: 'own' } }); assert.ok(a.root.texts.includes(HOW)); await a.root.press('出さない'); assert.deepEqual(a.v.saves.at(-1).goalHeadings, { 年: '' }); a.h.render(); assert.ok(!a.root.texts.includes(HOW));
+  assert.ok(!(await ASK_HOME({ [YEAR]: '## ターゲット\n- a' }, { forms: { ...ALL('off'), 年: 'own' } })).root.texts.includes(HOW));
+});
+test('見出しを聞くカードの「出さない」と「選び直す」：見出しがあれば、いつでも選び直せる。「ターゲット」の見出しがある人も選び直せる', async () => {
+  const both = '## ターゲット\n- 古い\n## Goals\n- 走る\n', opt = { pn: MY.all }, a = await ASK_HOME({ [W3]: '## Goals\n- 走る\n' }, {}, opt); await a.root.press('出さない'); a.h.render(); assert.ok(!a.root.texts.some(x => /どの見出し/.test(x))); assert.equal((await a.v.p.formInfo('週')).goal, '目標の見出しは、ホームで聞きません'); await a.v.p.forgetGoalHeading('週'); a.h.render(); assert.ok(a.root.texts.some(x => /どの見出し/.test(x)));
+  const b = await ASK_HOME({ [W3]: both }, {}, opt); assert.ok(!b.root.texts.some(x => /どの見出し/.test(x))); assert.equal((await b.v.p.formInfo('週')).goal, '目標は「ターゲット」から読んでいます'); assert.equal((await b.v.p.formInfo('月')).goal, ''); assert.equal((await b.v.p.formInfo('日')).goal, '');
+  await b.v.p.forgetGoalHeading('週'); b.h.render(); assert.deepEqual(b.root.all().filter(e => e.tag === 'button' && /^(「.*」|出さない)$/.test(e.text)).map(e => e.text), ['「ターゲット」', '「Goals」', '出さない']); await b.root.press('「Goals」'); await b.v.p.loadSheets(); assert.equal(b.v.p.read().plan.週.data.ターゲット.text, '走る');
+});
+test('日のノートは、どの入口から作っても同じ場所と同じ形。同じ名前のほかの場所のノートを開かない', async () => {
+  const pn = { daily: { folder: '日記', format: 'YYYY/MM/YYYY-MM-DD', enabled: true } }, at = '日記/2027/01/2027-01-15.md', W = '01_計画/2027/03_週/2027-W02.md', ways = { ホーム: v => v.p.openDaily(), ボタン: v => v.p.makeSheet(D), 計画からのリンク: v => v.workspace.openLinkText(D, W), 日記からのリンク: v => v.workspace.openLinkText(D, '日記/2027/01/2027-01-14.md') };
+  for (const form of ['planner', 'own']) { const got = []; for (const go of Object.values(ways)) { const v = FIRST({ ...TPLS, '型/日.md': '自分 {{title}}', [YEAR]: PLANNED, [W]: PLANNED, '日記/2027/01/2027-01-14.md': 'x' }, { pn: { daily: { ...pn.daily, ...(form === 'own' && { template: '型/日' }) } }, saved: { setup: 'chosen', forms: { ...ALL('planner'), 日: form }, ...OFFS } }); await go(v); got.push([madeIn(v), v.data.get(at)]); } assert.deepEqual(got[0][0], [at], form); assert.ok(got[0][1]); for (const x of got) assert.deepEqual(x, got[0]); }
+  for (const form of ['planner', 'own']) { const v = FIRST({ ...TPLS, '資料/2027-01-15.md': '資料' }, { pn, saved: { setup: 'chosen', forms: ALL(form), ...OFFS } }); await v.p.openDaily(); assert.deepEqual(v.log, [`作る ${at}`, `開く ${at}`]); }
+  const u = FIRST({ ...TPLS, [YEAR]: PLANNED }, { pn, saved: { setup: 'chosen', forms: ALL('planner'), autoMake: true } }); await u.p.grow(); assert.ok(!madeIn(u).some(x => /日記/.test(x))); // 先に作る処理は、日のノートをほかの場所に作らない
+  const m = FIRST(TPLS, { pn: { daily: { folder: '日記', format: 'YYYY-MM', enabled: true } }, saved: { setup: 'chosen', forms: ALL('planner') } }); assert.equal(await m.p.makeSheet(D), false); assert.deepEqual(m.log, []);
+});
+test('初めての人の案内は、開くたびに、そのときのノートで初めの形を決める。古い年の日記だけでも「自分の形」', async () => {
+  const v = FIRST({}), tour = Object.getPrototypeOf(v.p).tour; let got; await v.p.decide(); assert.equal(v.p.formOf('日'), 'planner'); v.data.set(DAY_OF('2027-01-14'), '日記'); v.p.tour = tour; const open = PolarisPlanner.Tour.prototype.open; PolarisPlanner.Tour.prototype.open = function () { got = this.start; }; try { await v.p.greet(true); } finally { if (open) PolarisPlanner.Tour.prototype.open = open; else delete PolarisPlanner.Tour.prototype.open; } assert.equal(got.forms.日, 'own');
+  const old = FIRST({ '日記/2019/05/2019-05-01.md': 'x' }, { pn: { daily: { ...MY.all.daily, template: '' } } }); await old.p.decide(); assert.equal(old.p.formOf('日'), 'own'); assert.match((await old.p.formInfo('日')).text, /1枚/);
+});
+test('画面の文：年が自分の形のあいだの機能の行、上げた人の先に作らない場所、選んだ見出しの名前、使わない期間のシート', async () => {
+  const f = async (forms, more = {}, opt = {}) => { const v = FIRST({ [YEAR]: PLANNED }, { ...opt, saved: { setup: 'kept', forms, ...more } }); return [(await v.p.featureInfo('autoMake')).notes, (await v.p.featureInfo('autoCopy')).notes]; }, only = ['年のノートが Polaris Planner の形のときだけ働きます'];
+  assert.deepEqual(await f({ ...ALL('planner'), 年: 'own' }), [only, only]); assert.deepEqual(await f(ALL('planner')), [[], []]); assert.match((await f(ALL('planner'), { asBefore: c.KINDS }, { pn: { weekly: MY.all.weekly } }))[0].join(), /^週のノートは Periodic Notes の場所に作る設定なので、先には作りません。/); assert.deepEqual(await f(ALL('planner'), {}, { pn: { weekly: MY.all.weekly } }), [[], []]);
+  assert.equal(c.FEATURES[0][2], 'デイリーノートと計画のノートの上に、今年から今週までの目標を出します。ファイルには書きません');
+  const M = '01_計画/2027/02_月/2027-01.md', x = await ASK_HOME({ [W3]: '## Goals\n- 走る\n', [M]: BLOCK + EMPTY('- [[2027-W02]]\n\t- 泳ぐ\n') }, { forms: { ...ALL('planner'), 週: 'own' }, goalHeadings: { 週: 'Goals' } }, { pn: { weekly: MY.all.weekly } }); assert.ok(x.root.texts.some(t => /「泳ぐ」が、「Goals」にありません/.test(t))); assert.ok(!x.root.texts.some(t => /「泳ぐ」が、ターゲットに/.test(t)));
+  const W = '01_計画/2027/03_週/2027-W02.md', o = FIRST({ [W]: PLANNED }, { saved: { setup: 'chosen', forms: { ...ALL('planner'), 週: 'off' } } }); await o.p.loadSheets(); const s = SCREEN(o, 'Sheet', { file: o.vault.getFileByPath(W) }); s.h.render(); assert.deepEqual(s.root.texts, ['この期間は使わない設定です']);
+});
+test('年を使わず、週だけを使う人のホームに、週のノートを作るボタンが出る', async () => {
+  const forms = { ...ALL('off'), 週: 'planner' }, a = await ASK_HOME({}, { forms, ...OFFS }); assert.ok(a.root.texts.includes('「2027-W02」を作る')); assert.ok(!a.root.texts.some(x => /Q1|2027-01」|2027年の目標/.test(x))); const b = await ASK_HOME({ [W3]: '白紙' }, { forms: { ...forms, 週: 'own' } }, { pn: MY.all }); assert.ok(!b.root.texts.some(x => /まだありません/.test(x))); assert.ok(!(await ASK_HOME({}, { forms: ALL('planner') })).root.texts.includes('「2027-W02」を作る'));
+});
+test('「実践設定」のブロック：仕事を選ぶ見出しがないノートでは予定に書く案内、質問の見出しがなければ実践設定シートのボタン', async () => {
+  const see = async (day, on = true) => { const x = await PRACTICE_FIX(day, null, on); x.v.data.set(MEMO, 'x'); await x.v.p.loadSheets(); const { h, root } = SCREEN(x.v, 'Draft', { path: DAY_OF(D) }); h.render(); return root.texts; };
+  assert.deepEqual(await see('### デイリータスクの選択\n- \n### 質問型アクション\n- \n'), ['上の「デイリータスクの選択」に仕事を書くと、ここに質問の下書きを入れられます。']); assert.deepEqual(await see('## 今日の予定\n- \n### 質問型アクション\n- \n'), ['「今日の予定」に、時刻と仕事のノートへのリンクを書くと、ここに質問の下書きを入れられます。']);
+  assert.deepEqual(await see('### デイリータスクの選択\n- [ ] a\n'), ['質問の文は、実践設定シートに書きます', '実践設定シートを書く']); assert.deepEqual(await see('### デイリータスクの選択\n- [ ] a\n', false), []); assert.deepEqual(await see('### デイリータスクの選択\n- [ ] a\n### 障害フィックス\n- \n'), []);
+});
+test('日記から、まだない週・月・年のリンクを押したとき：年の計画がない、書式が読めない、作れないなら、断らずにObsidianに任せる', async () => {
+  const at = '日記/2027-01-14.md', open = async (link, files = {}, { from = at, ...opt } = {}) => { const v = FIRST({ ...TPLS, [at]: 'x', ...files }, { core: { folder: '日記' }, ...opt, saved: { setup: 'closed', forms: { ...ALL('planner'), 日: 'own' }, ...OFFS } }); await v.workspace.openLinkText(link, from); return [v.log.join('|'), said.length]; };
+  for (const x of ['2027-W02', '2027-01', '2027', '2027-Q1']) assert.deepEqual(await open(x), [`Obsidianへ ${x}`, 0]); assert.deepEqual(await open('2027-W02', { [YEAR]: PLANNED }), ['作る 01_計画/2027/03_週/2027-W02.md|Obsidianへ 2027-W02', 0]);
+  const pn = { weekly: { folder: '週', format: '[週]', enabled: true }, daily: { folder: '日記', enabled: true } }; for (const from of [at, YEAR]) assert.deepEqual(await open('2027-W02', { [YEAR]: PLANNED }, { pn, from }), ['Obsidianへ 2027-W02', 0]); assert.deepEqual(await open('2027-Q2', { [YEAR]: PLANNED, 'ほか/2027-Q2.md': 'x' }), ['Obsidianへ 2027-Q2', 0]);
+  const v = FIRST({ ...TPLS, [at]: 'x', [YEAR]: PLANNED }, { core: { folder: '日記' }, saved: { setup: 'closed', forms: { ...ALL('planner'), 日: 'own' }, ...OFFS } }); v.vault.create = async () => { throw Error('x'); }; await v.workspace.openLinkText('2027-Q2', at); assert.deepEqual([v.log, said], [['Obsidianへ 2027-Q2'], []]);
+});
+test('上げた人の日の型：Periodic Notes の型が空なら、標準のデイリーノートの型ではなく、前の版と同じ内蔵の型で作る', async () => {
+  const place = { folder: '01_計画', format: c.DEFAULTS.dailyFormat }, run = async saved => { const v = FIRST({ ...UPDAY, '型/標準.md': '# MyOwn' }, { pn: { daily: { ...place, template: '', enabled: true } }, core: { ...place, template: '型/標準' }, saved }); await v.p.greet(true); await v.p.openDaily(); return v.data.get(DAY_OF(D)); };
+  assert.ok(hasPractice(await run({ count: 3, ...OFFS }))); assert.equal(await run({ setup: 'chosen', forms: ALL('planner'), ...OFFS }), '# MyOwn');
+});
+test('プラグインを止めたあとは、待っていた枠を出さず、スクロールの受け口を外す', async () => {
+  const p = { _loaded: true, loadSheets: async () => {}, value: () => true, undecided: async () => false, sheetList: () => [], settings: { homePath: 'h' }, periodAt: () => ({ kind: '日', name: D }), linkName: x => x, app: {} }, f = new PolarisPlanner.Frames(p), on = [], box = { scrollTop: 9, addEventListener: (n, fn) => on.push(fn), removeEventListener: (n, fn) => on.splice(on.indexOf(fn), 1) }, year = S('2027', '2027', '- 売上');
+  p.sheetList = () => [year]; f.views = () => [{ file: { path: 'a.md' }, getMode: () => 'preview', getViewData: () => '', contentEl: { querySelector: s => (/mod-header/.test(s) ? null : box) } }]; let ran = 0; f.later = () => { ran++; }; globalThis.window ||= { clearTimeout() {} }; await f.look(); await f.look(); assert.equal(on.length, 1); on[0](); assert.deepEqual([ran, on.length], [1, 0]); await f.look(); assert.equal(on.length, 1); f.detachAll(); assert.equal(on.length, 0); let read = 0; p.loadSheets = async () => { read++; }; await f.look(); assert.equal(read, 0);
+});
+test('「写す」は、目標の下に字下げして残した空の行を使わない', () => {
+  const add = t => c.addGoals(t, [{ group: '', text: 'a' }], { heads: false }); assert.equal(add('## ターゲット\n- 走る\n\t- \n'), '## ターゲット\n- 走る\n\t- \n- [ ] a\n'); assert.equal(add('## ターゲット\n- 走る\n\t- [ ] \n- \n'), '## ターゲット\n- 走る\n\t- [ ] \n- [ ] a\n'); assert.equal(add('## ターゲット\n  - [ ] \n'), '## ターゲット\n- [ ] a\n'); assert.equal(add('- #### ターゲット\n\t- 走る\n\t\t- \n'), '- #### ターゲット\n\t- 走る\n\t\t- \n\t- [ ] a\n');
+  assert.equal(c.addGoals('## ターゲット\n- 走る\n\t- \n', [{ group: '', text: 'a' }]).split('\n')[2], '\t- ');
+});
+test('設定の値が null や違う型でも、動いて、変えられる', async () => {
+  for (const bad of [null, 'x', 3, ['日'], { 日: 'へん', 週: null }]) { const v = FIRST({}, { saved: {} }), saved = { setup: 'kept', forms: bad, goalHeadings: bad, asBefore: Array.isArray(bad) ? null : bad }; v.p.saved = saved; v.p.settings = { ...v.p.filledIn(saved), date: D }; await v.p.decide(); assert.ok(c.oldWay(saved, '日') === false); assert.equal(v.p.formOf('日'), 'planner'); assert.equal(await v.p.setForm('週', 'own'), true); assert.equal(await v.p.setGoalHeading('週', 'G'), true); assert.equal(await v.p.forgetGoalHeading('週'), true); assert.equal(v.p.formOf('週'), 'own'); await v.p.formInfo('週'); }
+});
+test('前の版の内蔵の型の人が実践設定シートをオフにし、枠もオフのあいだだけ、目標が日のノートから消えることを知らせる', async () => {
+  const GONE = '次のデイリーノートから、今日の目標の表示もなくなります。続けて見るには「目標の枠」をオンにしてください', make = async (files = UPDAY) => { const v = FIRST(files, { saved: { count: 3, ...OFFS } }); await v.p.greet(true); return v; }, see = async (v, state) => (await v.p.featureInfo('practiceSheet', state)).notes.includes(GONE);
+  const v = await make(); assert.equal(await see(v), false); await v.p.change('practiceSheet', false); assert.equal(await see(v), true); await v.p.change('frame', true); assert.equal(await see(v), false); await v.p.change('frame', false); await v.p.setForm('日', 'off'); assert.equal(await see(v), false);
+  // 案内の途中の選び方でも同じ。日のカードを押し直した人は、もう前の型ではない
+  const w = await make(), t = await TOUR(w, true); assert.equal(await see(w, t.state()), false); t.v.practiceSheet = false; assert.equal(await see(w, t.state()), true); t.v.frame = true; assert.equal(await see(w, t.state()), false); t.v.frame = false; t.pickDay('planner'); assert.equal(await see(w, t.state()), false);
+  // 型のファイルがある人（ブロックは型に残る）と、自分の形の人と、初めての人には出さない
+  const f = await make({ ...UPDAY, ...OLD_FILE }); await f.p.change('practiceSheet', false); assert.equal(await see(f), false); await f.p.setForm('日', 'own'); assert.equal(await see(f), false); const n = FIRST({}, { saved: { setup: 'closed', forms: ALL('planner'), frame: false } }); assert.equal(await see(n), false);
 });

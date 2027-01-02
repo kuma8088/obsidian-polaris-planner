@@ -9,9 +9,9 @@ Show today's tasks together with the one-year goal they lead to.
 
 ## What it does
 
-You write one goal sheet per period: year, quarter, month, week. The plugin links the sheets together and shows, next to each of today's tasks, the week, month, quarter, and year goals it leads to.
+You write one goal sheet per period: year, quarter, month, week. The plugin links the sheets together. Press **つながる先：** (leads to) under one of today's tasks to see the week, month, quarter, and year goals it leads to.
 
-- **Home**: this year's goals, the sheets for the current quarter, month, and week, today's tasks, the seven days of this week, projects, and recent notes
+- **Home**: this year's goals, the sheets for the current quarter, month, and week, today's tasks, the seven days of this week, projects, and recent notes. This week's goals are open, and the month and quarter are folded into one line each. Press a line to open it
 - **Your note format stays**: if you already write daily or period notes, they keep their shape unless you choose otherwise. Goals are shown in a frame under the note title, on screen only
 - **Notes are created when you open them**: links and buttons create one note at a time. An option creates the notes for the current period in advance
 - **Goals carry down**: a short-term goal written in a yearly sheet can be copied into the quarterly sheet, and so on, with the **写す** (copy) button or automatically if you turn that on
@@ -25,7 +25,7 @@ You add a view by writing a code block. An empty block shows the home view.
 ```
 ````
 
-The other views are `今日` (today), `シート` (sheet), `プロジェクト` (project), `実践設定` (daily practice; only for daily notes that have the practice sheet headings), `見直し` (monthly review), and `組み直し` (replan). [README.ja.md](README.ja.md) explains each one.
+The other views are `今日` (today; shows this week's targets first, with tabs for the month, quarter, and year), `シート` (sheet), `プロジェクト` (project), `実践設定` (daily practice; only for daily notes that have the practice sheet headings), `見直し` (monthly review), and `組み直し` (replan). [README.ja.md](README.ja.md) explains each one.
 
 ## Check the code with an AI before you install
 
@@ -82,7 +82,9 @@ Back up your vault before you try this in a vault you already use.
 
 **To update**, first copy your vault folder as a backup. Then replace only the three files and restart Obsidian. Keep `data.json`, which holds your settings. Your notes do not change.
 
-**If you update from 0.1.2 or earlier to 0.2.0:**
+**If you update from 0.2.0 to 0.2.1**, only the look of the home view and of the goals at the top of your daily note changes. Your notes and settings stay as they are.
+
+**If you update from 0.1.2 or earlier to 0.2.0 or later:**
 
 - The questions do not appear on their own. The home view shows **ノートの形と使う機能を選べるようになりました。デイリーノートの上に、今の目標の枠を出すこともできます。今の使い方のまま動いています** (you can now choose formats and features; nothing has changed) once. Press **選ぶ** to open the questions
 - Your settings for creating lower-period notes and copying goals down carry over. The project list and recent notes stay on. The practice sheet is on if your daily template or a note from the last seven days has its headings
@@ -174,7 +176,7 @@ It also uses parts of Periodic Notes, Calendar, TaskNotes, and Obsidian that are
 
 ## Tested on
 
-- Obsidian 1.16.2 on macOS 27 (Apple silicon) and on Windows 11 (ARM, running in Parallels Desktop on a Mac). For the changes in 0.1.2, the list of plans and marking a plan as done were tested on macOS and Windows, the position of the 今日の実践設定シート section on Windows, and the rest on the Linux app in Docker. The following changes in 0.2.0 were tested on macOS 27.2 (Apple silicon): the setup questions, that updating from 0.1.2 does not change any notes by itself, the four ways to create today's note, typing and Japanese input conversion while the goal frame is shown, and turning four of the features on and off (including the goal frame). The rest was tested on the Linux app in Docker. 0.2.0 has not been tested on Windows yet
+- Obsidian 1.16.2 on macOS 27 (Apple silicon) and on Windows 11 (ARM, running in Parallels Desktop on a Mac). For the changes in 0.1.2, the list of plans and marking a plan as done were tested on macOS and Windows, the position of the 今日の実践設定シート section on Windows, and the rest on the Linux app in Docker. The following changes in 0.2.0 were tested on macOS 27.2 (Apple silicon): the setup questions, that updating from 0.1.2 does not change any notes by itself, the four ways to create today's note, typing and Japanese input conversion while the goal frame is shown, and turning four of the features on and off (including the goal frame). The rest was tested on the Linux app in Docker, and so were the changes in 0.2.1. On macOS 27.3.1 (Apple silicon), the changed parts also looked the same. Versions from 0.2.0 on have not been tested on Windows yet
 - Not tested: x64 (Intel or AMD) Windows PCs, regular Linux PCs, iPhone, iPad, Android, and using two devices with sync. The plugin does not use desktop-only features, so it can be turned on there, but we have not confirmed that it works
 
 ## Develop

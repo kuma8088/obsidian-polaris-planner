@@ -1249,7 +1249,7 @@ test('使わない期間は、ホームの案内にも出さない。自分の�
   const none = async (files, forms, date = D) => { const v = FORM(files, { set: { forms, date } }), out = []; await v.p.loadSheets(); const h = Object.create(PolarisPlanner.Home.prototype); h.plugin = v.p; h.goal = (r, names) => out.push(names.join()); h.none(null, date); return out; };
   assert.deepEqual(await none({}, ALL('planner')), ['2027']); assert.deepEqual(await none({}, { ...ALL('planner'), 年: 'off' }), []); assert.deepEqual(await none({}, ALL('own')), ['2027']); assert.deepEqual(await none({ [YEAR]: '家計' }, ALL('own')), []);
   const y = { ...S('2027-W02', '2027-W02', 'x') }; y.data.block = true; assert.equal(c.problems([y], D).length, 1); assert.equal(c.problems([y], D, { year: false }).length, 0);
-  const h = Object.create(PolarisPlanner.Home.prototype), v = FORM({}, { set: { forms: { ...ALL('planner'), 月: 'off' } } }), seen = [], el = () => ({ createDiv: el, createSpan: el }); Object.assign(h, { plugin: v.p, missing: (r, key) => seen.push(key) }); h.relay(el(), { 四半期: null, 月: null, 週: null }, D); assert.deepEqual(seen, ['四半期', '週']);
+  const h = Object.create(PolarisPlanner.Home.prototype), v = FORM({}, { set: { forms: { ...ALL('planner'), 月: 'off' } } }), seen = [], el = () => ({ createDiv: el, createSpan: el, createEl: el, querySelector: () => null }); Object.assign(h, { plugin: v.p, missing: (r, key) => seen.push(key) }); h.relay(el(), { 四半期: null, 月: null, 週: null }, D); assert.deepEqual(seen, ['週', '四半期']);
 });
 test('0.1.2 のままの設定の人：ノートに目印があれば、形も、先に作るノートも、リンクも変わらない', async () => {
   const day = DAY_OF('2027-01-14'), v = FORM({ ...TPLS, [YEAR]: PLANNED, [day]: '```polaris-planner\n今日\n```\n' }); await v.p.grow(); await v.p.grow('2027');
@@ -1702,4 +1702,118 @@ test('前の版の内蔵の型の人が実践設定シートをオフにし、�
   const w = await make(), t = await TOUR(w, true); assert.equal(await see(w, t.state()), false); t.v.practiceSheet = false; assert.equal(await see(w, t.state()), true); t.v.frame = true; assert.equal(await see(w, t.state()), false); t.v.frame = false; t.pickDay('planner'); assert.equal(await see(w, t.state()), false);
   // 型のファイルがある人（ブロックは型に残る）と、自分の形の人と、初めての人には出さない
   const f = await make({ ...UPDAY, ...OLD_FILE }); await f.p.change('practiceSheet', false); assert.equal(await see(f), false); await f.p.setForm('日', 'own'); assert.equal(await see(f), false); const n = FIRST({}, { saved: { setup: 'closed', forms: ALL('planner'), frame: false } }); assert.equal(await see(n), false);
+});
+
+// ホームの「今週、1月、1〜3月」だけを描く。again は、同じ画面の描き直し
+const TERMS = (plan, { forms = {}, sheets = [] } = {}) => {
+  class El {
+    constructor(tag, o) { o = typeof o === 'string' ? { cls: o } : o || {}; Object.assign(this, { tag, text: o.text || '', cls: o.cls || '', kids: [] }); }
+    createEl(t, o) { const e = new El(t, o); this.kids.push(e); return e; } createDiv(o) { return this.createEl('div', o); } createSpan(o) { return this.createEl('span', o); }
+    addClass(x) { this.cls += ` ${x}`; } all() { return [this, ...this.kids.flatMap(k => k.all())]; }
+    of(x) { return this.all().filter(e => e.tag === x || e.cls.split(' ').includes(x)); } get texts() { return this.all().map(e => e.text).filter(Boolean); }
+    querySelector(list) { return list.split(',').map(x => this.of(x.trim().replace('.', ''))[0]).find(Boolean) || null; }
+  }
+  const v = FORM({}, { set: { forms: { ...ALL('planner'), ...forms } } }), h = Object.create(PolarisPlanner.Home.prototype);
+  v.p.sheetList = () => sheets; Object.assign(h, { plugin: v.p, app: v.p.app });
+  const again = next => { const root = new El('div'); h.relay(root, next, D); return root; };
+  return { root: again(plan), again, h };
+};
+const TERM = (期間, target) => ({ ...S(期間, 期間, target), file: { path: `${期間}.md` } });
+const PLAN3 = () => ({ 四半期: TERM('2027-Q1', '### 発信\n- [ ] 週3本にする\n### 販売\n- [ ] 3本公開する'), 月: TERM('2027-01', '### 発信\n- [ ] 9本公開する'), 週: TERM('2027-W02', '### 発信\n- [x] 1本目を出す\n- [ ] 2本目を予約する') });
+test('ホームの今週、1月、1〜3月：今週だけ開き、あとの2つは畳む。目標は1つも消さない', () => {
+  const { root } = TERMS(PLAN3()), box = root.kids[0], folds = root.of('details');
+  assert.deepEqual(box.kids.map(x => [x.tag, x.of('plrs-term-name')[0].text]), [['div', '今週 W02'], ['details', '1月'], ['details', '1〜3月']]);
+  assert.deepEqual(folds.map(x => x.open), [false, false]);
+  assert.deepEqual(folds.map(x => x.kids[0].tag), ['summary', 'summary']); assert.deepEqual(folds.map(x => x.kids[0].of('plrs-term-days')[0].text), ['目標 1件', '目標 2件']);
+  assert.deepEqual(root.of('li').map(x => x.text), ['1本目を出す', '2本目を予約する', '9本公開する', '週3本にする', '3本公開する']);
+  assert.deepEqual(root.of('is-done').map(x => x.text), ['1本目を出す']); assert.equal(root.of('plrs-open').length, 3);
+  assert.equal(box.kids[0].of('plrs-term-days')[0].text, '1/11〜1/17');
+});
+test('ホームの今週、1月、1〜3月：重要度チェックと具象イメージングは、書いてあるときだけ出す', () => {
+  const plan = PLAN3(); assert.ok(!TERMS(plan).root.texts.some(x => /重要度チェック|具象イメージング|まだ書いていません/.test(x)));
+  plan.月.data = c.parseSheet('## ターゲット\n- x\n## 重要度チェック\n家族のため\n## 具象イメージング\n'); const t = TERMS(plan).root.texts;
+  assert.equal(t[t.indexOf('重要度チェック') + 1], '家族のため'); assert.ok(!t.includes('具象イメージング'));
+});
+test('ホームの今週、1月、1〜3月：押して開いたら、描き直しても開いたまま。画面を開き直すと畳む', () => {
+  const { root, again } = TERMS(PLAN3()), first = root.of('details')[0]; first.open = true; first.ontoggle();
+  assert.deepEqual(again(PLAN3()).of('details').map(x => x.open), [true, false]);
+  const next = again(PLAN3()).of('details')[0]; next.open = false; next.ontoggle(); assert.deepEqual(again(PLAN3()).of('details').map(x => x.open), [false, false]);
+  assert.deepEqual(TERMS(PLAN3()).root.of('details').map(x => x.open), [false, false]);
+});
+test('ホームの今週、1月、1〜3月：ノートや目標がない期間と、注意書きのある期間は、開いておく。済んだら畳む', () => {
+  const none = { ...PLAN3(), 四半期: null }, a = TERMS(none); assert.deepEqual(a.root.of('details').map(x => x.open), [false, true]); assert.ok(a.root.of('details')[1].of('button')[0]);
+  a.root.of('details')[1].ontoggle(); assert.deepEqual(a.again(PLAN3()).of('details').map(x => x.open), [false, false]); // 自動で開いた分は、覚えない
+  const empty = TERMS({ ...PLAN3(), 月: TERM('2027-01', '') }).root; assert.deepEqual(empty.of('details').map(x => x.open), [true, false]); assert.equal(empty.of('plrs-empty')[0].text, 'ターゲットをまだ書いていません');
+  const plan = PLAN3(); plan.四半期 = { ...S('2027-Q1', '2027-Q1', '- a', '- [[2027-01]]\n\t- 別の目標'), file: { path: 'q.md' } };
+  const warn = TERMS(plan, { sheets: Object.values(plan) }).root; assert.match(warn.of('plrs-danger')[0].text, /「別の目標」/); assert.deepEqual(warn.of('details').map(x => x.open), [true, false]);
+});
+test('ホームの今週、1月、1〜3月：閉じた期間にも、あとから注意書きが出たら開く。そこで閉じたら、閉じたまま', () => {
+  const warned = () => { const plan = PLAN3(); plan.四半期 = { ...S('2027-Q1', '2027-Q1', '- a', '- [[2027-01]]\n\t- 別の目標'), file: { path: 'q.md' } }; return plan; };
+  const sheets = [], { root, again } = TERMS(PLAN3(), { sheets }), opens = plan => { sheets.splice(0, 9, ...Object.values(plan)); return again(plan).of('details'); };
+  const d = root.of('details')[0]; d.open = true; d.ontoggle(); d.open = false; d.ontoggle();
+  const w = opens(warned())[0]; assert.equal(w.open, true); w.open = false; w.ontoggle(); assert.equal(opens(warned())[0].open, false);
+  assert.equal(opens(PLAN3())[0].open, false);
+});
+test('ホームの今週、1月、1〜3月：週を使わない人には、次に短い期間を開いて出す。どれも使わなければ、何も出さない', () => {
+  const { root } = TERMS(PLAN3(), { forms: { 週: 'off' } }); assert.deepEqual(root.kids[0].kids.map(x => [x.tag, x.of('plrs-term-name')[0].text]), [['div', '1月'], ['details', '1〜3月']]);
+  assert.deepEqual(TERMS(PLAN3(), { forms: { 週: 'off', 月: 'off', 四半期: 'off' } }).root.kids.flatMap(x => x.kids), []);
+});
+
+// デイリーノートの上の目標。期間を切り替えて、1つの期間ずつ出す。again は同じ画面の描き直し、key は矢印などのキー
+const GOALS = (plan, { forms = {}, date = D } = {}) => {
+  let doc = {};
+  class El {
+    constructor(tag, o) { o = typeof o === 'string' ? { cls: o } : o || {}; Object.assign(this, { tag, text: o.text || '', attr: { ...o.attr }, kids: [], names: new Set((o.cls || '').split(' ').filter(Boolean)) }); const n = this.names; this.classList = { toggle: (x, on) => on ? n.add(x) : n.delete(x), remove: x => n.delete(x) }; }
+    createEl(t, o) { const e = new El(t, o); this.kids.push(e); return e; } createDiv(o) { return this.createEl('div', o); } createSpan(o) { return this.createEl('span', o); }
+    addClass(x) { this.names.add(x); } empty() { this.kids = []; } setAttribute(k, v) { this.attr[k] = v; } get id() { return this.attr.id; } focus() { doc.at = this; } closest() { return null; }
+    all() { return [this, ...this.kids.flatMap(k => k.all())]; } of(x) { return this.all().filter(e => e.tag === x || e.names.has(x)); } get texts() { return this.all().map(e => e.text).filter(Boolean); }
+  }
+  const v = FORM({}, { set: { forms: { ...ALL('planner'), ...forms } } }), went = [], make = () => Object.assign(Object.create(PolarisPlanner.Compass.prototype), { plugin: v.p, app: v.p.app, open: (e, file) => went.push(file.path) });
+  const view = h => next => {
+    const root = new El('div'); h.tabs(root, next, date);
+    const tabs = root.of('plrs-tab'), key = (k, o = {}) => { let stopped = 0; root.of('plrs-tabbar')[0].onkeydown({ key: k, target: doc.at, preventDefault: () => stopped++, stopPropagation: () => stopped++, ...o }); return stopped; };
+    return { root, tabs, key, h, get on() { return tabs.filter(t => t.names.has('is-on')).map(t => t.texts.join(' ')).join(); }, get goals() { return root.of('li').map(x => x.text); }, get at() { return tabs.indexOf(doc.at); } };
+  };
+  const draw = view(make()); return { first: draw(plan), again: draw, fresh: () => view(make())(plan), went };
+};
+const PLAN4 = () => ({ ...PLAN3(), 年: TERM('2027', '### 発信\n- [ ] 登録者を増やす') });
+test('デイリーノートの目標：今週だけを出し、押した期間に入れ替わる。4つ押せば、目標は1つ残らず出る', () => {
+  const { first: x } = GOALS(PLAN4());
+  assert.deepEqual(x.tabs.map(t => t.texts), [['今週 W02', '2'], ['1月', '1'], ['1〜3月', '2'], ['2027年', '1']]); assert.equal(x.on, '今週 W02 2');
+  const seen = x.tabs.map((t, i) => { t.onclick(); assert.equal(x.on, t.texts.join(' ')); return x.goals; });
+  assert.deepEqual(seen, [['1本目を出す', '2本目を予約する'], ['9本公開する'], ['週3本にする', '3本公開する'], ['登録者を増やす']]);
+  x.tabs[0].onclick(); assert.deepEqual(x.root.of('is-done').map(e => e.text), ['1本目を出す']);
+});
+test('デイリーノートの目標：「ノートを開く」と目標の文は、いま出ている期間のノートを開く', () => {
+  const { first: x, went } = GOALS(PLAN4()), e = { target: { closest: () => null } };
+  for (const i of [0, 2]) { x.tabs[i].onclick(); x.root.of('plrs-open')[0].onclick(e); x.root.of('plrs-tabpanel')[0].onclick(e); }
+  assert.deepEqual(went, ['2027-W02.md', '2027-W02.md', '2027-Q1.md', '2027-Q1.md']); assert.equal(x.root.of('plrs-open').length, 1);
+});
+test('デイリーノートの目標：描き直しても選んだ期間のまま。ノートを開き直すと、初めの期間に戻る', () => {
+  const g = GOALS(PLAN4()); g.first.tabs[1].onclick(); assert.equal(g.again(PLAN4()).on, '1月 1'); assert.equal(g.fresh().on, '今週 W02 2');
+});
+test('デイリーノートの目標：初めは、目標が書いてあるいちばん短い期間。ノートか目標がない期間は、名前だけ残す', () => {
+  const none = GOALS({ ...PLAN4(), 週: null }), x = none.first; assert.equal(x.on, '1月 1'); assert.deepEqual(x.tabs[0].texts, ['今週 W02']);
+  x.tabs[0].onclick(); assert.deepEqual(x.root.of('plrs-empty').map(e => e.text), ['「2027-W02」のノートがまだありません']); assert.equal(x.root.of('plrs-open').length, 0);
+  const panel = x.root.of('plrs-tabpanel')[0]; assert.ok(!panel.onclick && !panel.onauxclick && !panel.names.has('plrs-press')); // 前に出していた期間のノートを開かない
+  const blank = GOALS({ ...PLAN4(), 週: TERM('2027-W02', '') }).first; blank.tabs[0].onclick(); assert.equal(blank.root.of('plrs-empty')[0].text, 'ターゲットをまだ書いていません'); assert.equal(blank.root.of('plrs-open').length, 1);
+});
+test('デイリーノートの目標：どの期間にも目標がなければ、何も出さない。使わない期間は、名前も出さない', () => {
+  assert.deepEqual(GOALS({ 年: TERM('2027', ''), 四半期: null, 月: null, 週: null }).first.root.kids, []);
+  assert.deepEqual(GOALS(PLAN4(), { forms: { 週: 'off', 年: 'off' } }).first.tabs.map(t => t.texts[0]), ['1月', '1〜3月']);
+});
+test('デイリーノートの目標：見出しを分けていない人には、見出しの列を出さない。来年の計画だけのときは年を付ける', () => {
+  const x = GOALS({ ...PLAN4(), 週: TERM('2027-W02', '- [ ] 土曜に泳ぐ') }).first; assert.equal(x.root.of('plrs-aim-name').length, 0); assert.equal(x.root.of('plrs-aim')[0].names.has('is-plain'), true);
+  assert.deepEqual(GOALS(PLAN4(), { date: '2026-12-31' }).first.tabs.map(t => t.texts[0]), ['2027年 W02', '2027年1月', '2027年1〜3月', '2027年']);
+});
+test('デイリーノートの目標：左右の矢印、Home、End で切り替える。Tab で止まるのは選んだ期間だけ。読み上げの印も付く', () => {
+  const { first: x } = GOALS(PLAN4()), panel = x.root.of('plrs-tabpanel')[0]; x.tabs[0].focus();
+  const moved = ['ArrowRight', 'ArrowLeft', 'ArrowLeft', 'ArrowRight', 'End', 'Home'].map(k => { assert.equal(x.key(k), 2); assert.ok(x.tabs[x.at].names.has('is-on')); return x.at; }); assert.deepEqual(moved, [1, 0, 3, 0, 3, 0]);
+  assert.equal(x.key('Enter'), 0); assert.equal(x.key('ArrowRight', { metaKey: true }), 0); assert.equal(x.at, 0);
+  x.tabs[2].onclick(); assert.deepEqual(x.tabs.map(t => [t.attr.role, t.attr['aria-selected'], t.tabIndex]), [['tab', 'false', -1], ['tab', 'false', -1], ['tab', 'true', 0], ['tab', 'false', -1]]);
+  assert.equal(x.root.of('plrs-tabbar')[0].attr.role, 'tablist'); assert.equal(panel.attr.role, 'tabpanel'); assert.equal(panel.attr['aria-labelledby'], x.tabs[2].id); assert.ok(x.tabs.every(t => t.attr['aria-controls'] === panel.id));
+  assert.notEqual(GOALS(PLAN4()).first.root.of('plrs-tabpanel')[0].id, panel.id); // 同じ画面に2つ出ても、番号が重ならない
+});
+test('デイリーノートの目標：枠の中では、中身の入れ替えをエディターに伝える受け口を通す', () => {
+  const { first: x } = GOALS(PLAN4()); let n = 0; x.h.shift = run => { n++; run(); }; x.tabs[1].onclick(); assert.equal(n, 1); assert.equal(x.on, '1月 1');
 });
